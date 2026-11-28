@@ -180,4 +180,3 @@ export function aggregateAiFindings(parts) {
     distribution: distribution(findings, thresholds),
   };
 }
-

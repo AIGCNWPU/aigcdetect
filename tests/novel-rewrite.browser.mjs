@@ -19,7 +19,7 @@ try{
   assert.equal(await page.locator('[name="platform"]').count(),8);
   await page.getByLabel('作品名称 *').fill('浏览器改写测试');
   await page.getByLabel('章节名称 *').fill('第一章 夜门');
-  await page.getByLabel('章节正文').fill('她停在门边，非常认真地思考着接下来应该怎么办，仿佛每一个选择都需要反复衡量。\n“我知道该怎么做了。”她终于开口。');
+  await page.getByLabel('章节正文').fill('她停在门边，非常认真地思考着接下来应该怎么办，仿佛每一个选择都需要反复衡量。\n“我知道该怎么做了。”她终于开口。她把桌上的记录重新看过一遍，确认每一条线索都来自当天的现场观察。');
   await page.getByRole('button',{name:'添加章节'}).click();
   await page.getByRole('tab',{name:'章节检测'}).click();
   await page.getByRole('checkbox',{name:/重复与水稿线索/}).uncheck();

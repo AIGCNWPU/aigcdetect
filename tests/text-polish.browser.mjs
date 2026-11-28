@@ -33,7 +33,7 @@ try{
   await page.getByRole('button',{name:'保存并开始检测',exact:true}).click();await done();
   assert.equal(await page.locator('[data-result-status]').innerText(),'部分完成');
   const beforeRetry=requests.length;
-  await page.locator('[data-retry-service="ai-risk"]').click();await done();
+  await page.locator('[data-retry-service="ai-risk"]').click();await page.locator('[data-retry-service="ai-risk"]').waitFor({state:'hidden'});await done();
   assert.equal(await page.locator('[data-result-status]').innerText(),'已完成');
   assert.equal(requests.length,beforeRetry+1);assert.deepEqual(requests.at(-1).checks,['ai-risk']);
   const ai=page.locator('[data-result-service-panel="ai-risk"]');
@@ -60,10 +60,17 @@ try{
   }
   await page.getByRole('tab',{name:'章节检测',exact:true}).click();failNextAi=true;
   await page.getByRole('button',{name:'检测已选章节',exact:true}).click();await done();
+  await page.getByRole('tab',{name:'作品报告',exact:true}).click();
+  assert.equal(await page.locator('.novel-report-metrics>div').count(),4);
+  await page.getByRole('tab',{name:'章节检测',exact:true}).click();
   const novelBefore=requests.length;
-  await page.locator('[data-retry-service="ai-risk"]').click();await done();
+  await page.locator('[data-retry-service="ai-risk"]').click();await page.locator('[data-retry-service="ai-risk"]').waitFor({state:'hidden'});await done();
   assert.equal(requests.length,novelBefore+1);assert.deepEqual(requests.at(-1).checks,['ai-risk']);
   assert.equal(requests.at(-1).chapters.length,2);
+  await page.getByRole('tab',{name:'作品报告',exact:true}).click();
+  assert.equal(await page.locator('.novel-report-metrics>div').count(),4);
+  assert.equal(Number.parseFloat(await page.locator('.novel-report-metrics>div').nth(1).locator('strong').innerText()),88);
+  await page.getByRole('tab',{name:'章节检测',exact:true}).click();
   const novelAi=page.locator('[data-result-service-panel="ai-risk"]');
   await page.getByRole('tab',{name:'修改建议',exact:true}).click();await page.getByRole('button',{name:'生成改写建议',exact:true}).click();
   await page.locator('.novel-rewrite-proposal').first().waitFor();

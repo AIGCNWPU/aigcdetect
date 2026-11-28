@@ -6,6 +6,7 @@ tmp/
 .env
 .env.*
 !.env.example
+!mcp/.env.provider.example
 test-results/
 coverage/
 *.log

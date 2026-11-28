@@ -131,7 +131,8 @@ export function renderTextNovel(container){
   container.querySelector('.text-result-grid').hidden=true;
   const chapters=[];let editId=null,currentResult=null,currentReportMeta=null,nextId=1,importDraft=null,pendingSource=null,resultChapters=[],activeResultChapter='all',detectionGeneration=0,isDetecting=false;
   const selectTab=name=>{for(const button of container.querySelectorAll('[data-tab]'))button.setAttribute('aria-selected',String(button.dataset.tab===name));for(const panel of container.querySelectorAll('[data-panel]'))panel.hidden=panel.dataset.panel!==name;};
-  const setPlatform=value=>{form.elements.platform.value=normalizeNovelPlatform(value).id;};
+  const setPlatform=value=>{const platform=normalizeNovelPlatform(value);form.elements.platform.value=platform.id;platformCurrent.textContent=platform.name;};
+  platformPicker.addEventListener('change',event=>{if(event.target.name!=='platform')return;setPlatform(event.target.value);platformPicker.open=false;});
   container.querySelector('.text-tabs').addEventListener('click',event=>{const button=event.target.closest('[data-tab]');if(button)selectTab(button.dataset.tab);});
   container.querySelector('[data-goto-detection]')?.addEventListener('click',()=>selectTab('detection'));
   container.querySelectorAll('[data-novel-sample]').forEach(btn=>btn.addEventListener('click',()=>{

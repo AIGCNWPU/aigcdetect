@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { chromium } from '../tmp/browser-check/node_modules/playwright/index.mjs';
 import { createServer } from '../scripts/serve.mjs';
 
-const newsText = '😀今天的天汽晴朗，记者走访社区，了解公共阅读空间的使用情况，并记录居民的真实意见。\n记者于12月31日再次走访，核对活动时间和参与人数，随后整理了相关采访材料。';
+const newsText = '😀今天的天汽晴朗，记者走访社区，了解公共阅读空间的使用情况，并记录居民的真实意见，同时向现场工作人员核对新增书架的摆放位置及后续开放安排。\n记者于12月31日再次走访，核对活动时间和参与人数，随后整理了相关采访材料，并根据社区工作人员提供的书面记录逐项确认活动流程和公共设施的使用情况。';
 const textModelClient = { async analyze({ task, payload }) {
   if (task === 'novel_quality') {
     const evidence=payload.paragraphs.filter(p=>p.text.startsWith('第1条线索：')||p.text.startsWith('第2条线索：')).slice(0,3);

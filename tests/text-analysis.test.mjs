@@ -50,32 +50,32 @@ test('超长句优先按软标点切分且每段满足20到100字符要求',()=>
   assert.ok(hardSplit.every(item=>withoutPunctuation.slice(item.start,item.end)===item.text));
 });
 
-test('算法短句只与同段相邻句合并且单个片段最多两句',()=>{
+test('算法短句持续合并直到满足最低长度并保留原文覆盖',()=>{
   const content='太好了！这是一句长度足够用于算法评分并且应与前句合并的正文。\n另起一段。段内第二句用于合并。段内第三句不会被塞入同一片段。';
   const segments=createAiScoringSegments(content,{prefix:'merge'});
-  assert.deepEqual(segments.map(item=>item.sentenceIndexes),[[1,2],[3,4],[5]]);
+  assert.deepEqual(segments.map(item=>item.sentenceIndexes),[[1,2,3,4,5]]);
   assert.equal(segments[0].merged,true);
-  assert.equal(segments[0].sentenceCount,2);
+  assert.equal(segments[0].sentenceCount,5);
   assert.ok(segments.every(item=>content.slice(item.start,item.end)===item.text));
-  assert.ok(segments.every(item=>item.sentenceIndexes.length<=2));
-  assert.notEqual(segments[0].paragraphIndex,segments[1].paragraphIndex);
+  assert.ok(segments.every(item=>(item.text.match(/[\p{L}\p{N}]/gu)||[]).length>=50));
+  assert.deepEqual(segments[0].paragraphIndexes,[1,2]);
 });
 
-test('20至29字短句可与相邻单句短段合并且30字片段保持独立',()=>{
-  const first='不如趁早放弃，也算是对自己的一种善良。”';
-  const second='“竖子无礼，敢如此与我慕容家少主说话。”';
-  const third='这一段正文已经达到三十个有效字符，因此不需要为了凑目标长度再和其他段落合并。';
+test('短句合并达到50字后停止，已有50字的片段保持独立',()=>{
+  const first='不如趁早放弃，也算是对自己的一种善良，他望着远处的道路轻声说道。”';
+  const second='“竖子无礼，敢如此与我慕容家少主说话，老者抬起头来注视着众人。”';
+  const third='这一段正文已经达到五十个有效字符，因此不需要为了凑目标长度再和其他段落合并，同时继续保留完整的段落编号以及原始文字位置方便定位。';
   const content=`${first}\n${second}\n${third}`;
   const segments=createAiScoringSegments(content,{prefix:'short-dialogue',mergeSingleSentenceParagraphs:true});
   assert.deepEqual(segments.map(item=>item.sentenceIndexes),[[1,2],[3]]);
   assert.deepEqual(segments[0].paragraphIndexes,[1,2]);
   assert.equal(segments[0].text,`${first}\n${second}`);
   assert.deepEqual(segments[1].paragraphIndexes,[3]);
-  assert.ok([...segments[1].text.replace(/\s/gu,'')].length>=30);
+  assert.ok((segments[1].text.match(/[\p{L}\p{N}]/gu)||[]).length>=50);
 });
 
 test('小说服务端接受相邻单句短段合并并保留两个段落编号',async()=>{
-  const content='不如趁早放弃，也算是对自己的一种善良。”\n“竖子无礼，敢如此与我慕容家少主说话。”';
+  const content='不如趁早放弃，也算是对自己的一种善良，他望着远处的道路轻声说道。”\n“竖子无礼，敢如此与我慕容家少主说话，老者抬起头来注视着众人。”';
   const aiSegments=createAiScoringSegments(content,{prefix:'novel-short',mergeSingleSentenceParagraphs:true});
   const egteClient={analyze:async({segments})=>segments.map(item=>({segmentId:item.segmentId,status:'success',documentTokens:42,aiScore:0.21,predictedLabel:0}))};
   const result=await runTextScenario(novelScenario,{action:'analyze',work:{title:'短段合并'},chapters:[{localId:'c1',title:'第一章',content,aiSegments}],checks:['ai-risk']},{egteClient});
@@ -99,29 +99,29 @@ test('合并片段得分保留两句范围且不冒充单句结论',async()=>{
   assert.match(result.aiRisk.notice,/得分属于整体片段/);
 });
 
-test('两句合并后仍过短时保持无法评分且服务端拒绝跨多句段落合并',async()=>{
+test('整篇合并后仍过短时保持无法评分且服务端拒绝跳句合并',async()=>{
   const content='短句。再短句。';
   const aiSegments=createAiScoringSegments(content,{prefix:'news-s'});
   const egteClient={analyze:async({segments})=>segments.map(item=>({segmentId:item.segmentId,status:'too-short',reason:'少于20个字符',documentTokens:null,aiScore:null,predictedLabel:null}))};
   const result=await runTextScenario(newsScenario,{action:'analyze',material:{title:'仍然过短',content,aiSegments},checks:['ai-risk']},{egteClient});
   assert.equal(result.aiRisk.findings[0].labelZh,'无法评分');
-  assert.match(result.aiRisk.findings[0].reason,/相邻两句合并后仍少于20个字符/);
+  assert.match(result.aiRisk.findings[0].reason,/上下文合并后仍不足50字/);
 
   const paragraphs='第一段短句。\n第二段第一句内容足够长，但不能跨入这个含有多句的段落。第二段还有一句。';
   const source=splitAiSentences(paragraphs,{prefix:'raw'});
-  const crossParagraph=[{segmentId:'bad-1',sentenceIndex:1,sentenceIndexes:[1,2],sentenceCount:2,merged:true,paragraphIndex:1,start:source[0].start,end:source[1].end,text:paragraphs.slice(source[0].start,source[1].end)}];
-  await assert.rejects(()=>runTextScenario(novelScenario,{action:'analyze',work:{title:'跨段伪造'},chapters:[{localId:'bad-c1',title:'第一章',content:paragraphs,aiSegments:crossParagraph}],checks:['ai-risk']},{egteClient}),error=>error.code==='INVALID_AI_SEGMENTS'&&/单句短段/.test(error.message));
+  const crossParagraph=[{segmentId:'bad-1',sentenceIndex:1,sentenceIndexes:[1,3],sentenceCount:2,merged:true,paragraphIndex:1,start:source[0].start,end:source[2].end,text:paragraphs.slice(source[0].start,source[2].end)}];
+  await assert.rejects(()=>runTextScenario(novelScenario,{action:'analyze',work:{title:'跨段伪造'},chapters:[{localId:'bad-c1',title:'第一章',content:paragraphs,aiSegments:crossParagraph}],checks:['ai-risk']},{egteClient}),error=>error.code==='INVALID_AI_SEGMENTS'&&/连续排列/.test(error.message));
 });
 
 test('新闻句级AI检测校验原文位置并逐句返回真实算法结果',async()=>{
-  const content='这是一句长度足够且需要执行AI检测的新闻文本。短句。';
+  const content='这是一句长度足够且需要执行AI检测的新闻文本，详细描述事情经过以及相关背景信息并保留可以定位的原始文字内容供读者核查。这里补充了足够长度的文字，但算法仍可能因有效token数量不足而无法评分，因此需要保留模型返回的具体原因并继续展示其他片段的检测结果。';
   const aiSegments=splitAiSentences(content,{prefix:'news-s'});
   const egteClient={analyze:async({classifier,segments})=>{
     assert.equal(classifier,'cred');
     assert.equal(segments.length,2);
     return [
       {segmentId:segments[0].segmentId,status:'success',documentTokens:18,aiScore:0.81,predictedLabel:1},
-      {segmentId:segments[1].segmentId,status:'too-short',reason:'少于20个字符',documentTokens:null,aiScore:null,predictedLabel:null},
+      {segmentId:segments[1].segmentId,status:'too-short',reason:'有效token数量不足。',documentTokens:null,aiScore:null,predictedLabel:null},
     ];
   }};
   const result=await runTextScenario(newsScenario,{action:'analyze',material:{title:'句级测试',content,language:'zh',source:{completeness:'partial'},aiSegments},checks:['ai-risk']},{egteClient});
@@ -144,8 +144,8 @@ test('新闻仅选择AI时可由服务端从正文生成缺失的句级片段',a
   const egteClient={analyze:async({segments})=>segments.map(item=>({segmentId:item.segmentId,status:'success',documentTokens:24,aiScore:0.12,predictedLabel:0}))};
   const result=await runTextScenario(newsScenario,{action:'analyze',material:{title:'自动分段测试',content},checks:['ai-risk']},{egteClient});
   assert.equal(result.status,'completed');
-  assert.equal(result.aiRisk.findings.length,2);
-  assert.ok(result.aiRisk.findings.every(item=>item.paragraphIndexes.length===1));
+  assert.equal(result.aiRisk.findings.length,1);
+  assert.deepEqual(result.aiRisk.findings[0].paragraphIndexes,[1,2]);
   assert.equal(result.aiRisk.findings.every(item=>item.status==='success'),true);
 });
 
@@ -233,7 +233,7 @@ test('文本PDF直接下载文件名由标题和检测报告类型组成',()=>{
 });
 
 test('小说句级AI检测保留章节归属且可与水稿检测同时执行',async()=>{
-  const content='这是一句长度足够且需要执行AI检测的小说章节文本。';
+  const content='这是一句长度足够且需要执行AI检测的小说章节文本，描述人物走入庭院以后看到的场景以及和同行者的对话经过并保留完整的故事背景。';
   const aiSegments=splitAiSentences(content,{prefix:'c1-s'});
   const egteClient={analyze:async({segments})=>segments.map(item=>({segmentId:item.segmentId,status:'success',documentTokens:20,aiScore:0.2,predictedLabel:0}))};
   const modelClient={analyze:async()=>({findings:[]})};
@@ -280,7 +280,7 @@ test('小说仅选择AI时可由服务端为各章节生成缺失的句级片段
 });
 
 test('句级结果按字数聚合片段、段落、全文分数和内容占比',async()=>{
-  const content='第一句内容足够长，用于验证人工标签和加权统计。第二句内容同样足够长，用于验证疑似AI标签和统计。第三句内容也足够长，用于验证明确AI标签和统计。';
+  const content=['第一句用于验证人工标签和加权统计','第二句用于验证疑似AI标签和加权统计','第三句用于验证明确AI标签和加权统计'].map(text=>text+'，同时记录片段原始位置与检测模型版本并保留完整正文内容便于后续复核和报告导出。').join('');
   const aiSegments=createAiScoringSegments(content,{prefix:'news-s',targetChars:20});
   const scores=[0.2,0.5,0.8];
   const egteClient={
@@ -309,8 +309,8 @@ test('句级结果按字数聚合片段、段落、全文分数和内容占比',
 
 test('疑似片段不跨小说章节合并且保留各章原文位置',async()=>{
   const chapters=[
-    {localId:'c1',title:'第一章',content:'第一章包含一条长度足够的疑似人工智能生成内容。'},
-    {localId:'c2',title:'第二章',content:'第二章也包含一条长度足够的疑似人工智能生成内容。'},
+    {localId:'c1',title:'第一章',content:'第一章包含一条长度足够的疑似人工智能生成内容，详细描述人物走入庭院以后的行动经过以及与同伴商议后续计划时的对话内容。'},
+    {localId:'c2',title:'第二章',content:'第二章也包含一条长度足够的疑似人工智能生成内容，详细描述人物离开村庄以后的行动经过以及与同伴商议后续计划时的对话内容。'},
   ].map(chapter=>({...chapter,aiSegments:createAiScoringSegments(chapter.content,{prefix:`${chapter.localId}-s`})}));
   const egteClient={modelVersion:'egte-test-v2',analyze:async({segments})=>segments.map(item=>({segmentId:item.segmentId,status:'success',documentTokens:20,aiScore:0.55,predictedLabel:1}))};
   const result=await runTextScenario(novelScenario,{action:'analyze',work:{title:'分章聚合测试'},chapters,checks:['ai-risk']},{egteClient});
@@ -454,7 +454,7 @@ test('EGTE客户端将持续全量500保持为整体服务失败',async()=>{
 });
 
 test('新闻和小说只在送入AI算法前统一清除危险字符且保留展示原文',async()=>{
-  const risky='他看见门外站着一个陌生人\u0000，身影被雨幕遮住\u200B，衣角带着异常字形\uE521和损坏符号�，但手机里的表情😀仍然正常显示。';
+  const risky='他看见门外站着一个陌生人\u0000，身影被雨幕遮住\u200B，衣角带着异常字形\uE521和损坏符号�，但手机里的表情😀仍然正常显示，随后他抬头认真核对面前人物的真实身份。';
   const direct=sanitizeNewsNovelAiText(`正常😀\uD800ＡＩ\uFE0F\u{E007F}${risky}`);
   assert.match(direct.text,/正常😀/u);
   assert.match(direct.text,/AI/u);

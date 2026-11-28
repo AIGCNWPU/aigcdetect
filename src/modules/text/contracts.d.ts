@@ -94,7 +94,7 @@ export interface AiSentenceSegment {
   segmentId: string;
   sentenceIndex: number;
   sentenceIndexes: number[];
-  sentenceCount: 1 | 2;
+  sentenceCount: number;
   merged: boolean;
   paragraphIndex: number;
   paragraphIndexes: number[];
@@ -116,6 +116,7 @@ export interface AiSentenceResult extends AiSentenceSegment {
   label: 'human' | 'suspected-ai' | 'ai' | 'unscored';
   labelZh: '人工' | '疑似AI' | 'AI' | '无法评分';
   characterCount: number;
+  inputCharacterCount: number;
   modelVersion: string;
   thresholds: AiAggregationThresholds;
 }
