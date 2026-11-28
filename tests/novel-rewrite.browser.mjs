@@ -29,7 +29,7 @@ try{
   await page.locator('[data-rewrite-panel]').waitFor({state:'visible'});
   await page.getByRole('button',{name:'生成改写建议'}).click();
   await page.locator('.novel-rewrite-proposal').first().waitFor();
-  await page.getByRole('button',{name:'接受全部选中章节'}).click();
+  await page.getByLabel('筛选修改建议',{exact:true}).selectOption('all');await page.getByRole('button',{name:'接受全部选中章节'}).click();
   assert.match(await page.locator('.novel-chapter-list').innerText(),/v1/);
   assert.match(await page.locator('.novel-rewrite-decision').first().innerText(),/已接受/);
   assert.equal(await page.getByRole('button',{name:'生成修改后版本'}).count(),0);
@@ -46,7 +46,7 @@ try{
     await page.getByRole('tab',{name:'修改建议',exact:true}).click();
     await page.getByRole('button',{name:'生成改写建议'}).click();
     await page.waitForFunction(()=>document.querySelector('[data-rewrite-generate]').disabled===false);
-    await page.getByRole('button',{name:'接受全部选中章节'}).click();
+    await page.getByLabel('筛选修改建议',{exact:true}).selectOption('all');await page.getByRole('button',{name:'接受全部选中章节'}).click();
     await page.locator('[data-result-service-panel="ai-risk"]').getByRole('button',{name:'开始检测',exact:true}).click();
     await page.locator('[data-result-status]').filter({hasText:'已完成'}).waitFor();
     await page.waitForFunction(value=>document.querySelector('.novel-chapter-list').textContent.includes(`v${value}`),version);

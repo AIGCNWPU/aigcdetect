@@ -12,6 +12,8 @@ export const clientFiles = [
   "src/api.js",
   "src/modules/text/ai-segmentation.js",
   "src/modules/text/segmentation.js",
+  "src/modules/text/chapter-document.js",
+  "src/modules/text/result-retry.js",
   "src/modules/text/novel-platforms.js",
   "src/modules/text/result-render.js",
   "src/modules/text/pdf-report.js",
