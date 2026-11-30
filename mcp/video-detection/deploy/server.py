@@ -21,6 +21,8 @@ mcp.settings.transport_security=TransportSecuritySettings(enable_dns_rebinding_p
 semaphore=asyncio.Semaphore(1);tasks={}
 upload_lock=asyncio.Lock()
 UPLOAD_QUOTA=1024*1024*1024
+upload_tickets={}
+submission_lock=asyncio.Lock()
 
 def clean(value):
  if isinstance(value,dict):return {k:clean(v) for k,v in value.items() if k.lower() not in ('image','thumbnail','dataurl','base64','preview','artifactsdir')}
@@ -79,6 +81,51 @@ async def run(jid,url,path):
  finally:
   save(d,state)
   if url:(d/'input.mp4').unlink(missing_ok=True)
+
+@mcp.tool()
+def create_video_upload() -> dict:
+ """获取10分钟有效、一次性上传凭证；客户端将原始视频POST到返回地址。"""
+ base=os.environ.get('VIDEO_UPLOAD_BASE_URL','').rstrip('/')
+ if not base.startswith('https://'):raise ValueError('Public upload base URL not configured')
+ ticket=uuid.uuid4().hex+uuid.uuid4().hex
+ now=time.time()
+ for k in list(upload_tickets):
+  if upload_tickets[k]<now:upload_tickets.pop(k,None)
+ if len(upload_tickets)>=100:raise ValueError('Too many outstanding upload tickets')
+ upload_tickets[ticket]=now+600
+ return {'upload_url':base+'/files','method':'POST','headers':{'Authorization':'Upload '+ticket,'Content-Type':'video/mp4'},'expires_in_seconds':600,'max_bytes':MAX,'module':MODULE}
+
+@mcp.custom_route('/v1/health', methods=['GET'])
+async def api_health(request):return JSONResponse(await get_detection_status())
+
+@mcp.custom_route('/v1/jobs', methods=['POST'])
+async def api_submit(request):
+ try:
+  body=await request.json()
+  if not isinstance(body,dict):raise ValueError('Expected JSON object')
+  request_id=body.pop('request_id','')
+  if not isinstance(request_id,str) or len(request_id)>128:raise ValueError('request_id must be a string of at most128 characters')
+  fingerprint=hashlib.sha256(json.dumps(body,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+  receipt=JOBS/('request-'+hashlib.sha256(request_id.encode()).hexdigest()+'.json') if request_id else None
+  async with submission_lock:
+   if receipt and receipt.exists():
+    previous=json.loads(receipt.read_text())
+    if previous['fingerprint']!=fingerprint:raise ValueError('request_id already used with different inputs')
+    return JSONResponse(get_detection_result(previous['job_id']))
+   result=await submit_video_detection(**body)
+   if receipt:receipt.write_text(json.dumps({'fingerprint':fingerprint,'job_id':result['job_id']}))
+  return JSONResponse(result)
+ except (ValueError,TypeError) as e:return JSONResponse({'error':str(e)},status_code=400)
+
+@mcp.custom_route('/v1/jobs/{job_id}', methods=['GET'])
+async def api_result(request):
+ try:return JSONResponse(get_detection_result(request.path_params['job_id'],True))
+ except ValueError as e:return JSONResponse({'error':str(e)},status_code=404)
+
+@mcp.custom_route('/v1/jobs/{job_id}/report', methods=['GET'])
+async def api_report(request):
+ try:return JSONResponse({'report':get_detection_report(request.path_params['job_id'])})
+ except ValueError as e:return JSONResponse({'error':str(e)},status_code=404)
 
 @mcp.custom_route('/files', methods=['POST'])
 async def upload_video(request):
@@ -151,7 +198,9 @@ class BearerAuth:
  async def __call__(self,scope,receive,send):
   if scope['type']=='http':
    headers=dict(scope.get('headers',[]));auth=headers.get(b'authorization',b'').decode(errors='replace')
-   if not hmac.compare_digest(auth,'Bearer '+TOKEN):
+   ticket=auth.removeprefix('Upload ') if auth.startswith('Upload ') else ''
+   ticket_ok=scope.get('path')=='/files' and scope.get('method')=='POST' and upload_tickets.pop(ticket,0)>time.time()
+   if not ticket_ok and not hmac.compare_digest(auth,'Bearer '+TOKEN):
     await JSONResponse({'error':'Unauthorized'},status_code=401)(scope,receive,send);return
   await self.app(scope,receive,send)
 
