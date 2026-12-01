@@ -74,7 +74,7 @@ try{
   const novelAi=page.locator('[data-result-service-panel="ai-risk"]');
   await page.getByRole('tab',{name:'修改建议',exact:true}).click();await page.getByRole('button',{name:'生成改写建议',exact:true}).click();
   await page.locator('.novel-rewrite-proposal').first().waitFor();
-  assert.equal(await page.getByLabel('筛选修改建议',{exact:true}).inputValue(),'pending');
+  assert.equal(await page.getByLabel('筛选修改建议',{exact:true}).inputValue(),'all');
   const proposals=await page.locator('.novel-rewrite-proposal').count();
   await page.locator('.novel-rewrite-proposal').first().getByRole('button',{name:'接受',exact:true}).click();
   assert.equal(await page.getByRole('tab',{name:'甲章',exact:true}).getAttribute('aria-selected'),'true');

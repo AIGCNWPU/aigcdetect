@@ -12,7 +12,7 @@ function workByTitle(history,title){return history.works.find(item=>item.workTit
 export function createNovelRewriteController({container,chapters,getWorkTitle,apiInvoke,onRestore,onShowSnapshot,drafts,onDraftApplied=()=>{},canUseSuggestions=()=>true,canOpenSnapshot=()=>true}){
   const panel=container.querySelector('[data-rewrite-panel]'),status=container.querySelector('[data-rewrite-status]'),proposalList=container.querySelector('[data-rewrite-proposals]'),historyList=container.querySelector('[data-rewrite-history]');
   const proposalFilter=document.createElement('select');proposalFilter.setAttribute('aria-label','筛选修改建议');
-  for(const [value,label] of [['pending','待处理'],['all','全部建议'],['accepted','已接受'],['rejected','已拒绝'],['conflict','有冲突']])proposalFilter.add(new Option(label,value));
+  for(const [value,label] of [['all','全部建议'],['pending','待处理'],['accepted','已接受'],['conflict','有冲突']])proposalFilter.add(new Option(label,value));
   proposalList.before(proposalFilter);proposalFilter.addEventListener('change',renderProposals);
   const store=createNovelRewriteStore(),sessions=new Map();let history={schemaVersion:1,works:[],updatedAt:null},activeWork=null,activeBatch=null,generating=false,requestGeneration=0;
   // 清理旧版改写功能的持久记录，不影响其他业务的浏览器数据。
@@ -24,14 +24,31 @@ export function createNovelRewriteController({container,chapters,getWorkTitle,ap
   function updateAvailability(){
     container.querySelector('[data-rewrite-generate]').disabled=generating||!canUseSuggestions();
     const disabled=generating||Boolean(drafts?.busy())||!activeBatch;
-    for(const button of container.querySelectorAll('[data-rewrite-accept-all],[data-rewrite-restore-all],[data-accept-chapter],[data-restore-chapter],[data-rewrite-decision]'))button.disabled=disabled||button.dataset.invalid==='true';
+    for(const button of container.querySelectorAll('[data-rewrite-accept-all],[data-rewrite-restore-all],[data-accept-chapter],[data-restore-chapter],[data-rewrite-decision],[data-rewrite-locate],[data-rewrite-ignore]'))button.disabled=disabled||button.dataset.invalid==='true'||button.dataset.applied==='true';
+    for(const button of container.querySelectorAll('[data-rewrite-restore-ignored],[data-restore-ignored-chapter]')){
+      const chapterId=button.dataset.restoreIgnoredChapter;
+      button.disabled=disabled||!activeBatch?.proposals.some(item=>item.ignored&&(!chapterId||item.chapterId===chapterId));
+    }
   }
   function renderProposals(){
     updateAvailability();
     const proposals=activeBatch?.proposals||[];proposalList.replaceChildren();
     if(!proposals.length){proposalList.innerHTML='<p class="text-empty is-small">尚未生成改写建议。</p>';return;}
     const grouped=new Map();for(const item of proposals){if(!grouped.has(item.chapterId))grouped.set(item.chapterId,[]);grouped.get(item.chapterId).push(item);}
-    for(const [chapterId,items] of grouped){const shown=items.filter(item=>proposalFilter.value==='all'||(proposalFilter.value==='conflict'?item.conflict:item.decision===proposalFilter.value&&!item.conflict));if(!shown.length)continue;const section=document.createElement('section');section.className='novel-rewrite-chapter';section.innerHTML=`<header><div><strong>${escapeHtml(items[0].chapter)}</strong><small>${items.filter(item=>item.accepted).length} / ${items.length} 条已接受</small></div><div><button type="button" class="text-secondary" data-accept-chapter="${escapeHtml(chapterId)}">接受本章全部</button><button type="button" class="text-secondary" data-restore-chapter="${escapeHtml(chapterId)}">撤回本章已接受建议</button></div></header>`;for(const item of shown){const article=document.createElement('article');article.className=`novel-rewrite-proposal is-${item.decision||'pending'}${item.valid?'':' is-invalid'}`;article.dataset.proposalId=item.proposalId;article.innerHTML=`<div class="novel-rewrite-compare"><div><em>修改前</em><p>${escapeHtml(item.before)}</p></div><div><em>修改后</em><p>${escapeHtml(item.after)}</p></div></div><p class="novel-rewrite-reason">${escapeHtml(item.conflict?'对应文字已手动修改，已保留编辑稿，请在左侧处理。':item.valid?item.reason:item.invalidReason)}</p><div class="novel-rewrite-decision"><span>${item.decision==='accepted'?'已接受':item.decision==='rejected'?'已拒绝':item.valid?'待处理':'不可应用'}</span><button type="button" data-rewrite-decision="accepted" data-invalid="${!item.valid}" ${item.valid?'':'disabled'}>接受</button><button type="button" data-rewrite-decision="rejected" data-invalid="${!item.valid}" ${item.valid?'':'disabled'}>拒绝</button><button type="button" data-rewrite-decision="pending" data-invalid="${!item.valid}" ${item.valid?'':'disabled'}>恢复</button></div>`;section.append(article);}proposalList.append(section);}
+    for(const [chapterId,items] of grouped){
+      const ignored=items.filter(item=>item.ignored).length;
+      const shown=items.filter(item=>!item.ignored&&(proposalFilter.value==='all'||(proposalFilter.value==='conflict'?item.conflict:item.decision===proposalFilter.value&&!item.conflict)));
+      if(!shown.length&&!ignored)continue;
+      const section=document.createElement('section');section.className='novel-rewrite-chapter';
+      section.innerHTML=`<header><div><strong>${escapeHtml(items[0].chapter)}</strong><small>${items.filter(item=>item.accepted).length} / ${items.length} 条已接受</small></div><div><button type="button" class="text-secondary" data-accept-chapter="${escapeHtml(chapterId)}">接受本章全部</button><button type="button" class="text-secondary" data-restore-chapter="${escapeHtml(chapterId)}">撤回本章已接受建议</button><button type="button" class="text-secondary" data-restore-ignored-chapter="${escapeHtml(chapterId)}">恢复本章隐藏建议</button></div></header>`;
+      for(const item of shown){
+        const article=document.createElement('article');article.className=`novel-rewrite-proposal is-${item.decision||'pending'}${item.valid?'':' is-invalid'}`;article.dataset.proposalId=item.proposalId;
+        article.innerHTML=`<div class="novel-rewrite-compare"><div><em>修改前</em><p>${escapeHtml(item.before)}</p></div><div><em>修改后</em><p>${escapeHtml(item.after)}</p></div></div><p class="novel-rewrite-reason">${escapeHtml(item.conflict?'对应文字已手动修改，已保留编辑稿，请在左侧处理。':item.valid?item.reason:item.invalidReason)}</p><div class="novel-rewrite-decision"><span>${item.accepted?'已接受':item.valid?'待处理':'不可应用'}</span><button type="button" data-rewrite-decision="accepted" data-applied="${Boolean(item.accepted)}" data-invalid="${!item.valid}" ${item.valid&&!item.accepted?'':'disabled'}>${item.accepted?'已接受':'接受'}</button><button type="button" data-rewrite-locate data-invalid="${!item.valid||Boolean(item.conflict)}">定位</button><button type="button" data-rewrite-ignore>隐藏</button><button type="button" data-rewrite-decision="pending" data-invalid="${!item.valid}" ${item.valid?'':'disabled'}>恢复</button></div>`;
+        section.append(article);
+      }
+      if(!shown.length){const empty=document.createElement('p');empty.className='text-empty is-small';empty.textContent=`本章有 ${ignored} 条已隐藏建议，可恢复后继续查看。`;section.append(empty);}
+      proposalList.append(section);
+    }
     if(!proposalList.children.length){const empty=document.createElement('p');empty.className='text-empty is-small';empty.textContent='当前筛选下没有建议，可切换筛选继续查看。';proposalList.append(empty);}
     updateAvailability();
   }
@@ -73,7 +90,7 @@ export function createNovelRewriteController({container,chapters,getWorkTitle,ap
     await persist();
     renderHistory();
   }
-  async function generate(){if(!canUseSuggestions()){message('正文已修改或正在检测，请先完成本次检测后生成建议。','is-warning');return;}const workTitle=getWorkTitle().trim();if(!workTitle){message('请先填写作品名称。','is-warning');return;}const selected=chapters.filter(item=>item.selected),work=workByTitle(history,workTitle);if(!selected.length||!work){message('请先完成所选章节的AI检测。','is-warning');return;}const requestChapters=[];for(const chapter of selected){const saved=work.chapters.find(item=>item.chapterId===chapter.id),version=saved&&currentVersion(saved),run=version&&chapterRun(work,version.versionId);if(!version||version.versionNumber!==Number(chapter.version||1)||!run?.result?.aiRisk||await hashNovelContent(chapter.content||'')!==version.contentHash){message(`章节“${chapter.title}”正文或检测结果已变化，请先重新检测。`,'is-warning');return;}const scoped=selectNovelChapterResult(run.result.aiRisk,chapter.id,{allowSingleChapter:Object.keys(run.versionIds||{}).length===1});if(!scoped){message(`章节“${chapter.title}”没有独立检测结果，请重新检测。`,'is-warning');return;}const fragments=(scoped.fragments||[]).filter(item=>['ai','suspected-ai'].includes(item.label));if(!fragments.length)continue;requestChapters.push({localId:chapter.id,title:chapter.title,version:version.versionNumber,content:version.content,contentHash:version.contentHash,fragments:fragments.map(item=>({fragmentId:item.fragmentId,start:item.start,end:item.end,text:item.text,label:item.label}))});}if(!requestChapters.length){message('所选章节没有AI或疑似AI片段可改写。','is-warning');return;}const generation=++requestGeneration,button=container.querySelector('[data-rewrite-generate]');generating=true;button.disabled=true;activeBatch=null;sessions.clear();drafts.clearUndo();proposalFilter.value='pending';renderProposals();message('正在生成小说化改写建议…');try{const response=await apiInvoke({action:'rewrite',work:{title:workTitle},chapters:requestChapters});if(generation!==requestGeneration)return;if(!canUseSuggestions())throw new Error('正文已修改，请重新检测后生成建议。');const parentByChapter=new Map(requestChapters.map(item=>{const saved=work.chapters.find(chapter=>chapter.chapterId===item.localId);return[item.localId,saved.versions.find(version=>version.versionNumber===item.version&&version.contentHash===item.contentHash)];}));if(requestChapters.some(item=>{const saved=work.chapters.find(chapter=>chapter.chapterId===item.localId);return saved.activeVersionId!==parentByChapter.get(item.localId)?.versionId;}))throw new Error('章节版本已经变化，请重新生成建议。');const proposals=response.proposals.map(item=>({...item,parentVersionId:parentByChapter.get(item.chapterId).versionId,decision:'pending',accepted:false}));const checked=[];for(const [chapterId] of new Map(requestChapters.map(item=>[item.localId,[]]))){const source=parentByChapter.get(chapterId).content;checked.push(...inspectRewriteProposals(source,proposals.filter(item=>item.chapterId===chapterId)));}activeBatch={batchId:globalThis.crypto?.randomUUID?.()||`batch-${Date.now()}`,workId:work.workId,proposals:checked,createdAt:new Date().toISOString(),notice:response.notice};work.batches.push(activeBatch);for(const [chapterId,parent] of parentByChapter)sessions.set(chapterId,createRewriteDraftSession(parent.content,checked.filter(item=>item.chapterId===chapterId),{maxLength:drafts?.maxLength}));await persist();renderProposals();message('建议已生成，请逐条核对。','is-success');}catch(error){if(generation===requestGeneration)message(error.message||'改写建议生成失败。','is-warning');}finally{if(generation===requestGeneration){generating=false;renderProposals();}}}
+  async function generate(){if(!canUseSuggestions()){message('正文已修改或正在检测，请先完成本次检测后生成建议。','is-warning');return;}const workTitle=getWorkTitle().trim();if(!workTitle){message('请先填写作品名称。','is-warning');return;}const selected=chapters.filter(item=>item.selected),work=workByTitle(history,workTitle);if(!selected.length||!work){message('请先完成所选章节的AI检测。','is-warning');return;}const requestChapters=[];for(const chapter of selected){const saved=work.chapters.find(item=>item.chapterId===chapter.id),version=saved&&currentVersion(saved),run=version&&chapterRun(work,version.versionId);if(!version||version.versionNumber!==Number(chapter.version||1)||!run?.result?.aiRisk||await hashNovelContent(chapter.content||'')!==version.contentHash){message(`章节“${chapter.title}”正文或检测结果已变化，请先重新检测。`,'is-warning');return;}const scoped=selectNovelChapterResult(run.result.aiRisk,chapter.id,{allowSingleChapter:Object.keys(run.versionIds||{}).length===1});if(!scoped){message(`章节“${chapter.title}”没有独立检测结果，请重新检测。`,'is-warning');return;}const fragments=(scoped.fragments||[]).filter(item=>['ai','suspected-ai'].includes(item.label));if(!fragments.length)continue;requestChapters.push({localId:chapter.id,title:chapter.title,version:version.versionNumber,content:version.content,contentHash:version.contentHash,fragments:fragments.map(item=>({fragmentId:item.fragmentId,start:item.start,end:item.end,text:item.text,label:item.label}))});}if(!requestChapters.length){message('所选章节没有AI或疑似AI片段可改写。','is-warning');return;}const generation=++requestGeneration,button=container.querySelector('[data-rewrite-generate]');generating=true;button.disabled=true;activeBatch=null;sessions.clear();drafts.clearUndo();proposalFilter.value='all';renderProposals();message('正在生成小说化改写建议…');try{const response=await apiInvoke({action:'rewrite',work:{title:workTitle},chapters:requestChapters});if(generation!==requestGeneration)return;if(!canUseSuggestions())throw new Error('正文已修改，请重新检测后生成建议。');const parentByChapter=new Map(requestChapters.map(item=>{const saved=work.chapters.find(chapter=>chapter.chapterId===item.localId);return[item.localId,saved.versions.find(version=>version.versionNumber===item.version&&version.contentHash===item.contentHash)];}));if(requestChapters.some(item=>{const saved=work.chapters.find(chapter=>chapter.chapterId===item.localId);return saved.activeVersionId!==parentByChapter.get(item.localId)?.versionId;}))throw new Error('章节版本已经变化，请重新生成建议。');const proposals=response.proposals.map(item=>({...item,parentVersionId:parentByChapter.get(item.chapterId).versionId,decision:'pending',accepted:false}));const checked=[];for(const [chapterId] of new Map(requestChapters.map(item=>[item.localId,[]]))){const source=parentByChapter.get(chapterId).content;checked.push(...inspectRewriteProposals(source,proposals.filter(item=>item.chapterId===chapterId)));}activeBatch={batchId:globalThis.crypto?.randomUUID?.()||`batch-${Date.now()}`,workId:work.workId,proposals:checked,createdAt:new Date().toISOString(),notice:response.notice};work.batches.push(activeBatch);for(const [chapterId,parent] of parentByChapter)sessions.set(chapterId,createRewriteDraftSession(parent.content,checked.filter(item=>item.chapterId===chapterId),{maxLength:drafts?.maxLength}));await persist();renderProposals();message('建议已生成，请逐条核对。','is-success');}catch(error){if(generation===requestGeneration)message(error.message||'改写建议生成失败。','is-warning');}finally{if(generation===requestGeneration){generating=false;renderProposals();}}}
   function syncSessions(){
     let changed=false;
     for(const [chapterId,session] of sessions){
@@ -85,20 +102,41 @@ export function createNovelRewriteController({container,chapters,getWorkTitle,ap
     return changed;
   }
   drafts.registerHistory({capture:()=>({batch:activeBatch?.batchId,sessions:[...sessions].map(([id,session])=>[id,session.snapshot()])}),restore:value=>{if(value.batch!==activeBatch?.batchId)return;for(const [id,snapshot] of value.sessions)sessions.get(id)?.restore(snapshot);syncSessions();renderProposals();}});
+  function setIgnored(predicate,ignored){
+    if(!activeBatch||drafts?.busy()||generating)return;
+    // 隐藏状态独立于接受/恢复状态，不改正文，也不占用正文撤销步骤。
+    for(const item of activeBatch.proposals)if(predicate(item))item.ignored=ignored;
+    if(!ignored)proposalFilter.value='all';
+    renderProposals();persist();
+    message(ignored?'已暂时隐藏该建议，可通过恢复隐藏建议重新显示。':'已恢复隐藏的建议。','is-success');
+  }
+  function locateProposal(id){
+    if(!activeBatch||drafts?.busy()||generating)return;
+    syncSessions();
+    const item=activeBatch.proposals.find(item=>item.proposalId===id&&!item.ignored);
+    const range=item&&sessions.get(item.chapterId)?.range(id);
+    if(!range){message('对应文字已手动修改，请在左侧核对。','is-warning');return;}
+    const scrollBox=panel.parentElement,previousScroll=scrollBox.scrollTop;
+    onDraftApplied({chapterId:item.chapterId,...range});
+    scrollBox.scrollTop=previousScroll;
+  }
   function setDecision(predicate,decision,locate=false){
     if(!activeBatch||drafts?.busy()||generating)return;
     syncSessions();let conflicts=0,changed=false;const affected=[];
+    const ignoredIds=new Set(activeBatch.proposals.filter(item=>item.ignored).map(item=>item.proposalId));
+    const eligible=item=>predicate(item)&&(decision!=='accepted'||!ignoredIds.has(item.proposalId));
     const scrollBox=panel.parentElement,previousScroll=scrollBox.scrollTop;
     try{
       drafts.transaction(()=>{for(const [chapterId,session] of sessions){
-        const ids=session.values().filter(predicate).map(item=>item.proposalId);
-        const result=session.decide(predicate,decision);conflicts+=result.conflicts.length;
+        const ids=session.values().filter(eligible).map(item=>item.proposalId);
+        const result=session.decide(eligible,decision);conflicts+=result.conflicts.length;
         if(result.content!==drafts.content(chapterId)){drafts.set(chapterId,result.content);changed=true;const range=ids.map(id=>session.range(id)).find(Boolean);if(range)affected.push({chapterId,...range});}
       }});
+      if((decision==='accepted'&&proposalFilter.value!=='accepted')||(decision==='pending'&&proposalFilter.value==='accepted'))proposalFilter.value='all';
       syncSessions();renderProposals();persist();
       if(changed)onDraftApplied(locate?affected[0]:null);
       scrollBox.scrollTop=previousScroll;
-      message(conflicts?`已同步可应用的建议；${conflicts} 条涉及手动编辑，已保留，请在左侧处理。`:decision==='accepted'?'已接受，修改已同步到左侧正文；点击开始检测可保存并复检。':decision==='pending'?'已恢复建议对应的原文，手动编辑已保留。':'已拒绝，正文已同步。',conflicts?'is-warning':'is-success');
+      message(conflicts?`已同步可应用的建议；${conflicts} 条涉及手动编辑，已保留，请在左侧处理。`:decision==='accepted'?'已接受，修改已同步到左侧正文；点击开始检测可保存并复检。':decision==='pending'?'已恢复建议对应的原文，手动编辑已保留。':'正文已同步。',conflicts?'is-warning':'is-success');
     }catch(error){syncSessions();renderProposals();message(error.message,'is-warning');}
   }
   // 开始检测时才提交草稿为不可变版本；失败重试复用同一稿次。
@@ -134,10 +172,25 @@ export function createNovelRewriteController({container,chapters,getWorkTitle,ap
     });
     onShowSnapshot(snapshot);
   }
-  proposalList.addEventListener('click',event=>{const restore=event.target.closest('[data-restore-chapter]');if(restore){setDecision(item=>item.chapterId===restore.dataset.restoreChapter&&item.accepted,'pending');return;}const chapterButton=event.target.closest('[data-accept-chapter]');if(chapterButton){setDecision(item=>item.chapterId===chapterButton.dataset.acceptChapter,'accepted',true);return;}const decision=event.target.closest('[data-rewrite-decision]'),article=event.target.closest('[data-proposal-id]');if(decision&&article)setDecision(item=>item.proposalId===article.dataset.proposalId,decision.dataset.rewriteDecision,true);});
+  proposalList.addEventListener('click',event=>{
+    const restoreIgnored=event.target.closest('[data-restore-ignored-chapter]');
+    if(restoreIgnored){setIgnored(item=>item.chapterId===restoreIgnored.dataset.restoreIgnoredChapter,false);return;}
+    const restore=event.target.closest('[data-restore-chapter]');
+    if(restore){setDecision(item=>item.chapterId===restore.dataset.restoreChapter&&item.accepted,'pending');return;}
+    const chapterButton=event.target.closest('[data-accept-chapter]');
+    if(chapterButton){setDecision(item=>item.chapterId===chapterButton.dataset.acceptChapter,'accepted',true);return;}
+    const article=event.target.closest('[data-proposal-id]');
+    if(!article)return;
+    const id=article.dataset.proposalId;
+    if(event.target.closest('[data-rewrite-locate]')){locateProposal(id);return;}
+    if(event.target.closest('[data-rewrite-ignore]')){setIgnored(item=>item.proposalId===id,true);return;}
+    const decision=event.target.closest('[data-rewrite-decision]');
+    if(decision)setDecision(item=>item.proposalId===id,decision.dataset.rewriteDecision,true);
+  });
   historyList.addEventListener('click',event=>{const download=event.target.closest('[data-download-version]');if(download&&activeWork){const chapter=activeWork.chapters.find(item=>item.chapterId===download.dataset.downloadChapter),version=chapter?.versions.find(item=>item.versionId===download.dataset.downloadVersion);if(version){const file=chapterTextDownload({workTitle:activeWork.workTitle,chapterTitle:chapter.title,versionNumber:version.versionNumber,content:version.content});message(`已下载：${saveBlob(file)}`,'is-success');}return;}const view=event.target.closest('[data-view-run]');if(view&&activeWork){const run=activeWork.runs.find(item=>item.runId===view.dataset.viewRun);if(run)showSnapshot(run,view.dataset.viewChapter);}});
   container.querySelector('[data-rewrite-generate]').addEventListener('click',generate);
   container.querySelector('[data-rewrite-accept-all]').addEventListener('click',()=>setDecision(()=>true,'accepted'));
+  container.querySelector('[data-rewrite-restore-ignored]').addEventListener('click',()=>setIgnored(()=>true,false));
   container.querySelector('[data-rewrite-restore-all]').addEventListener('click',()=>setDecision(item=>item.accepted,'pending'));
   return {captureDetection,prepareDetection,syncMaterials,refresh(){if(syncSessions())renderProposals();else updateAvailability();},invalidateSuggestions(){requestGeneration++;generating=false;activeBatch=null;sessions.clear();renderProposals();},async restore(){try{history=await store.load();activeWork=history.works.at(-1)||null;if(activeWork){if(!panel.hasAttribute('data-merged'))panel.hidden=false;activeBatch=activeWork.batches?.at(-1)||null;const restored=activeWork.chapters.map(saved=>{const version=currentVersion(saved);return{id:saved.chapterId,title:saved.title,content:version?.content||'',platform:saved.platform||'unknown',source:saved.source||null,file:null,version:version?.versionNumber||1,status:chapterRun(activeWork,version?.versionId)?'已检测':'待检测',selected:true};});onRestore({workTitle:activeWork.workTitle,chapters:restored});}renderProposals();renderHistory();}catch(error){message(`${error.message} 已忽略损坏的本地历史。`,'is-warning');history={schemaVersion:1,works:[],updatedAt:null};renderHistory();}},show(){if(activeWork&&!panel.hasAttribute('data-merged'))panel.hidden=false;}};
 }

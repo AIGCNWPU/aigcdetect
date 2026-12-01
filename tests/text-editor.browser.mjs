@@ -72,11 +72,10 @@ try{
   assert.equal(await page.getByRole('button',{name:'生成修改后版本'}).count(),0);
   assert.match(await novelAi.getByLabel('编辑正文：甲章',{exact:true}).inputValue(),/核对记录后继续前行/);
   const firstProposal=page.locator('.novel-rewrite-chapter').first().locator('.novel-rewrite-proposal').first();
-  await firstProposal.getByRole('button',{name:'拒绝',exact:true}).click();
+  await firstProposal.getByRole('button',{name:'恢复',exact:true}).click();
   assert.equal(await novelAi.getByLabel('编辑正文：甲章',{exact:true}).inputValue(),originals[0]);
   await page.getByRole('tab',{name:'全文',exact:true}).click();
   assert.match(await novelAi.getByLabel('编辑正文：乙章',{exact:true}).inputValue(),/核对记录后继续前行/);
-  await firstProposal.getByRole('button',{name:'恢复',exact:true}).click();
   assert.match(await firstProposal.locator('.novel-rewrite-decision').innerText(),/待处理/);
   await page.getByRole('button',{name:'撤回全部已接受建议'}).click();
   await page.getByRole('tab',{name:'全文',exact:true}).click();
