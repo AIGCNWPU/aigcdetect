@@ -1,0 +1,3 @@
+# Preserve pinned upstream skill/license snapshots, including upstream EOF spacing.
+third_party/novel-editing/** -text whitespace=-blank-at-eof
+mcp/third_party/novel-editing/** -text whitespace=-blank-at-eof

@@ -5,8 +5,13 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
 export const TEXT_MCP_CORE_FILES=Object.freeze([
   'ai-segmentation.js','ai-aggregation.js','news-novel-ai-input.js','egte-client.js',
-  'model-client.js','segmentation.js','service.js','text-analysis-error.js',
+  'model-client.js','quality-editor-rules.js','segmentation.js','service.js','text-analysis-error.js',
   'news-import.js','novel-import.js','novel-platforms.js','mineru-html-fallback.js','browser-render-fallback.js',
+]);
+export const TEXT_MCP_LICENSE_FILES=Object.freeze([
+  'THIRD_PARTY_NOTICES.md',
+  'third_party/novel-editing/sources.json',
+  ...['calliope-writing-skills','chinese-webnovel-skills'].flatMap(name=>['LICENSE','SKILL.md'].map(file=>`third_party/novel-editing/${name}/${file}`)),
 ]);
 
 // 仅开发时同步副本。MCP部署目录内部不依赖网页或仓库外的运行时代码。
@@ -32,6 +37,13 @@ export async function syncTextMcp({check=false}={}){
     }else{
       await mkdir(path.dirname(target),{recursive:true});await writeFile(target,expected);
     }
+  }
+  for(const file of TEXT_MCP_LICENSE_FILES){
+    let expected=(await readFile(path.join(root,file),'utf8')).replace(/\r\n/gu,'\n');
+    if(file==='THIRD_PARTY_NOTICES.md')expected=expected.replaceAll('src/modules/text/','src/core/');
+    const target=path.join(root,'mcp',file);
+    if(check){if((await readFile(target,'utf8').catch(()=>'' )).replace(/\r\n/gu,'\n')!==expected)stale.push(file);}
+    else{await mkdir(path.dirname(target),{recursive:true});await writeFile(target,expected);}
   }
   if(stale.length)throw new Error(`MCP核心副本未同步：${stale.join('、')}。请运行 npm run sync:mcp:core。`);
   return TEXT_MCP_CORE_FILES.length;

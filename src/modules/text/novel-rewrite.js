@@ -1,3 +1,5 @@
+import { segmentText } from './segmentation.js';
+
 const STORAGE_KEY = 'veritas_novel_rewrite_history_v1';
 const SCHEMA_VERSION = 1;
 const MAX_STORAGE_BYTES = 4_500_000;
@@ -32,6 +34,30 @@ export function selectNovelChapterResult(result, chapterId, { allowSingleChapter
   return allowSingleChapter ? result : null;
 }
 
+export function qualityRewriteFragments(chapter, result) {
+  const paragraphs = segmentText(chapter.content || '', { virtualParagraphChars: 900 });
+  const ranges = [];
+  for (const finding of result?.findings || []) {
+    const refs = finding.references || [];
+    const targets = (finding.type === 'repetition' && refs.length > 1 ? refs.slice(1) : refs).filter(ref => String(ref.chapterId) === String(chapter.id));
+    for (const ref of targets) {
+      const paragraph = paragraphs.find(item => item.paragraphIndex === ref.paragraphIndex);
+      if (!paragraph || !Number.isInteger(ref.start) || !Number.isInteger(ref.end) || ref.start < 0 || ref.end <= ref.start || ref.end > paragraph.text.length) continue;
+      const start = paragraph.start + ref.start, end = paragraph.start + ref.end;
+      if (!ref.quote || chapter.content.slice(start, end) !== ref.quote) continue;
+      ranges.push({ start, end, label: finding.type, guidance: [finding.message, finding.suggestion].filter(Boolean).join('；') });
+    }
+  }
+  ranges.sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged = [];
+  for (const range of ranges) {
+    const previous = merged.at(-1);
+    if (previous && range.start < previous.end) { previous.end = Math.max(previous.end, range.end); previous.guidance += '；' + range.guidance; }
+    else merged.push({ ...range });
+  }
+  return merged.map((item, index) => ({ ...item, fragmentId: `quality-${index + 1}`, text: chapter.content.slice(item.start, item.end), guidance: item.guidance.slice(0, 1200) }));
+}
+
 export function inspectRewriteProposals(content, proposals) {
   const source = String(content ?? '');
   const values = Array.isArray(proposals) ? proposals : [];
@@ -46,7 +72,7 @@ export function inspectRewriteProposals(content, proposals) {
     if (!id || ids.has(id)) reason = '建议编号缺失或重复';
     else if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > source.length) reason = '原文位置无效';
     else if (source.slice(start, end) !== String(item.before ?? '')) reason = '建议对应的原文已经变化';
-    else if (!String(item.after ?? '').trim()) reason = '修改后文本为空';
+    else if (!String(item.after ?? '').trim() && !(item.operation === 'delete' && item.after === '')) reason = '修改后文本为空';
     else if (previous && start < Number(previous.end)) {
       reason = '建议位置与其他建议重叠';
       if (!invalid.has(previous._index)) invalid.set(previous._index, '建议位置与其他建议重叠');

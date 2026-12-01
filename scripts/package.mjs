@@ -7,8 +7,8 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 execFileSync(process.execPath,[path.join(root,'scripts/build.mjs')],{stdio:'inherit'});
 execFileSync(process.execPath,[path.join(root,'scripts/check.mjs')],{stdio:'inherit'});
 execFileSync(process.execPath,[path.join(root,'scripts/test.mjs')],{cwd:root,stdio:'inherit'});
-const whitelist=['src','scripts','public','docs','dist','tests','.github','.agents','openspec'];
-const files=['index.html','package.json','package-lock.json','README.md','CONTRIBUTING.md','.gitignore'];
+const whitelist=['src','scripts','public','docs','dist','tests','.github','.agents','openspec','third_party'];
+const files=['index.html','package.json','package-lock.json','README.md','CONTRIBUTING.md','.gitignore','THIRD_PARTY_NOTICES.md'];
 async function walk(relative){
   for(const item of await readdir(path.join(root,relative),{withFileTypes:true})){
     const name=path.posix.join(relative,item.name);

@@ -1,0 +1,36 @@
+[
+  {
+    "repo": "Calliope-Editor/writing-skills",
+    "revision": "2fad031982cbbcb00c4da14c2fc9712d2daa78da",
+    "license": "MIT",
+    "files": [
+      {
+        "file": "LICENSE",
+        "vendored": "third_party/novel-editing/calliope-writing-skills/LICENSE",
+        "sha256": "403dae786976bd9e5b123340e1476b4c057cf1a698552122f939cb9cc285ff5f"
+      },
+      {
+        "file": "skills/editorial/line-editor/SKILL.md",
+        "vendored": "third_party/novel-editing/calliope-writing-skills/SKILL.md",
+        "sha256": "d9d8df72595771b54dffd1bf6a82cd43630027c78e6979ec0d3b19c99aabe2d7"
+      }
+    ]
+  },
+  {
+    "repo": "tance-mang/chinese-webnovel-skills",
+    "revision": "7e797ec9d4fcdd240db1039da8bea77beb86b5df",
+    "license": "MIT",
+    "files": [
+      {
+        "file": "LICENSE",
+        "vendored": "third_party/novel-editing/chinese-webnovel-skills/LICENSE",
+        "sha256": "44f4448d284e105c468157dec0ebd4991dd925dfd75d7d9d841705a5b0fe3036"
+      },
+      {
+        "file": "skills/review/SKILL.md",
+        "vendored": "third_party/novel-editing/chinese-webnovel-skills/SKILL.md",
+        "sha256": "de6f98ec1170619c4a23cc6844f419c06445cc4b5b9ac58b70d66003178df3e2"
+      }
+    ]
+  }
+]

@@ -117,6 +117,8 @@ export function renderTextNovel(container){
       <div class="novel-result-chapter-tabs" role="tablist" aria-label="章节结果范围" data-result-chapter-tabs hidden></div>
       <div class="text-result-grid"><article class="text-result-card" data-result-ai data-result-service-panel="ai-risk"><span>AI内容分析</span><div class="result-service-progress" data-service-progress hidden aria-live="polite"><i aria-hidden="true"></i><span></span></div><strong data-ai-summary>等待检测结果</strong><p data-ai-notice></p><aside class="novel-platform-policies" data-platform-policies-ai hidden></aside><div class="ai-overview" data-ai-overview hidden></div><div class="ai-result-filter" data-ai-filter><div role="group" aria-label="句级结果筛选"><button type="button" data-ai-filter-value="all" aria-pressed="true">全部显示</button><button type="button" data-ai-filter-value="suspected" aria-pressed="false">仅疑似AI</button></div><output data-ai-filter-count aria-live="polite">显示 0 / 0 个片段</output></div><ul data-ai-findings></ul></article><article class="text-result-card" data-result-quality data-result-service-panel="quality"><span>重复与水稿线索</span><div class="result-service-progress" data-service-progress hidden aria-live="polite"><i aria-hidden="true"></i><span></span></div><strong data-quality-summary>等待检测结果</strong><aside class="novel-platform-policies" data-platform-policies-quality hidden></aside><ul data-quality-findings></ul></article></div>
       <section class="novel-rewrite" data-rewrite-panel hidden><header class="novel-rewrite-heading"><div><h3>降低AI风险建议</h3><p>采纳建议后同步到左侧正文，再开始检测可保存修改版。</p></div><button type="button" class="text-primary" data-rewrite-generate>生成改写建议</button></header><p class="text-operation-message" data-rewrite-status role="status"></p><div class="novel-rewrite-toolbar"><button type="button" class="text-secondary" data-rewrite-accept-all>接受全部选中章节</button><button type="button" class="text-secondary" data-rewrite-restore-all>撤回全部已接受建议</button><button type="button" class="text-secondary" data-rewrite-restore-ignored>恢复隐藏建议</button></div><div class="novel-rewrite-proposals" data-rewrite-proposals></div><section class="novel-version-history"><header><div><h3>章节版本记录</h3><p>可切换历史版本查看报告或下载章节正文。</p></div></header><div data-rewrite-history></div></section></section>
+      <section class="novel-rewrite" data-quality-rewrite-panel hidden><header class="novel-rewrite-heading"><div><h3>水稿优化建议</h3><p>采纳建议后同步到左侧正文，再开始检测可保存修改版。</p></div><button type="button" class="text-primary" data-rewrite-generate>生成优化建议</button></header><p class="text-operation-message" data-rewrite-status role="status"></p><div class="novel-rewrite-toolbar"><button type="button" class="text-secondary" data-rewrite-accept-all>接受全部选中章节</button><button type="button" class="text-secondary" data-rewrite-restore-all>撤回全部已接受建议</button><button type="button" class="text-secondary" data-rewrite-restore-ignored>恢复隐藏建议</button></div><div class="novel-rewrite-proposals" data-rewrite-proposals></div></section>
+
       <div class="text-empty" data-result-empty><strong>还没有检测记录</strong><p>先添加并勾选章节，再开始检测。</p></div>
     </section>
     <section class="text-panel" role="tabpanel" data-panel="report" hidden><div class="text-history-head"><div><h3>作品检测汇总</h3><p>支持分别导出 AI 内容分析与重复/水稿检测 PDF 报告。</p></div><div class="text-inline-actions"><button type="button" class="text-secondary" data-export-ai disabled>导出AI分析PDF</button><button type="button" class="text-secondary" data-export-secondary disabled>导出水稿检测PDF</button></div></div><p class="text-operation-message" data-export-message role="alert"></p><div class="text-empty" data-report-empty><strong>暂无可汇总结果</strong><p>完成章节检测后即可查看汇总并导出 PDF 报告。</p></div><div class="novel-report" data-report hidden></div></section>`;
@@ -128,8 +130,11 @@ export function renderTextNovel(container){
   const rewritePanel=container.querySelector('[data-rewrite-panel]'),versionHistory=container.querySelector('.novel-version-history');
   rewritePanel.before(versionHistory);
   const resultModes=aiReview.mergePanel(rewritePanel);
+  const qualityRewritePanel=container.querySelector('[data-quality-rewrite-panel]');
+  const qualityModes=qualityReview.mergePanel(qualityRewritePanel,{suggestionsLabel:'优化建议'});
   container.querySelector('.text-result-grid').hidden=true;
   const chapters=[];let editId=null,currentResult=null,currentReportMeta=null,nextId=1,importDraft=null,pendingSource=null,resultChapters=[],activeResultChapter='all',detectionGeneration=0,isDetecting=false;
+  let readyResults=new Set();
   const selectTab=name=>{for(const button of container.querySelectorAll('[data-tab]'))button.setAttribute('aria-selected',String(button.dataset.tab===name));for(const panel of container.querySelectorAll('[data-panel]'))panel.hidden=panel.dataset.panel!==name;};
   const setPlatform=value=>{const platform=normalizeNovelPlatform(value);form.elements.platform.value=platform.id;platformCurrent.textContent=platform.name;};
   platformPicker.addEventListener('change',event=>{if(event.target.name!=='platform')return;setPlatform(event.target.value);platformPicker.open=false;});
@@ -198,7 +203,7 @@ export function renderTextNovel(container){
     resultValid:()=>true,shouldLockDrafts:service=>service.id!=='quality',
     onBusy:value=>{isDetecting=value;container.querySelector('[data-detect]').disabled=value;},
   });
-  function invalidate(){retry.clear();rewriteController.syncMaterials();if(!currentResult&&!isDetecting&&!drafts.documents().length)return;drafts.setBusy(false);drafts.reset();detectionGeneration+=1;isDetecting=false;rewriteController.invalidateSuggestions();aiReview.reset();qualityReview.reset();reviewSourceDocuments=[];currentResult=null;currentReportMeta=null;resultChapters=[];activeResultChapter='all';chapterResultTabs.hidden=true;chapterResultTabs.replaceChildren();completion.hidden=true;resultStatus.textContent='材料或检测项目已更新';resultStatus.className='text-status is-warning';container.querySelector('.text-result-grid').hidden=true;resultServiceTabs.show([]);container.querySelector('[data-result-empty] strong').textContent='请重新检测';container.querySelector('[data-result-empty] p').textContent='当前章节或检测项目已更新，旧结果不适用于本次选择。';container.querySelector('[data-result-empty]').hidden=false;exportAi.disabled=true;exportSecondary.disabled=true;exportMessage.textContent='';container.querySelector('[data-report]').hidden=true;container.querySelector('[data-report-empty]').hidden=false;const detectButton=container.querySelector('[data-detect]');detectButton.disabled=false;setCreditButtonContent(detectButton,'检测已选章节');container.querySelectorAll('[name=checks]').forEach(input=>input.disabled=input.dataset.unavailable==='true');}
+  function invalidate(){retry.clear();readyResults.clear();rewriteController.syncMaterials();if(!currentResult&&!isDetecting&&!drafts.documents().length)return;drafts.setBusy(false);drafts.reset();detectionGeneration+=1;isDetecting=false;rewriteController.invalidateSuggestions();qualityRewriteController.invalidateSuggestions();aiReview.reset();qualityReview.reset();reviewSourceDocuments=[];currentResult=null;currentReportMeta=null;resultChapters=[];activeResultChapter='all';chapterResultTabs.hidden=true;chapterResultTabs.replaceChildren();completion.hidden=true;resultStatus.textContent='材料或检测项目已更新';resultStatus.className='text-status is-warning';container.querySelector('.text-result-grid').hidden=true;resultServiceTabs.show([]);container.querySelector('[data-result-empty] strong').textContent='请重新检测';container.querySelector('[data-result-empty] p').textContent='当前章节或检测项目已更新，旧结果不适用于本次选择。';container.querySelector('[data-result-empty]').hidden=false;exportAi.disabled=true;exportSecondary.disabled=true;exportMessage.textContent='';container.querySelector('[data-report]').hidden=true;container.querySelector('[data-report-empty]').hidden=false;const detectButton=container.querySelector('[data-detect]');detectButton.disabled=false;setCreditButtonContent(detectButton,'检测已选章节');container.querySelectorAll('[name=checks]').forEach(input=>input.disabled=input.dataset.unavailable==='true');}
   const scopedResult=value=>activeResultChapter==='all'?value:selectNovelChapterResult(value,activeResultChapter,{allowSingleChapter:resultChapters.length===1})||{summary:'本章没有返回独立检测结果，请重新检测。',notice:'',findings:[],fragments:[]};
   function renderCurrentResult(){
     if(currentResult?.aiRisk){const value=scopedResult(currentResult.aiRisk);container.querySelector('[data-ai-summary]').textContent=activeResultChapter==='all'?value.summary:String(value.summary||'').replace('全文','本章');renderAiNotice(container.querySelector('[data-ai-notice]'),formatUserAiNotice(value.notice));renderNovelPlatformPolicies(container.querySelector('[data-platform-policies-ai]'),value.platformPolicies||[]);renderAiOverview(container.querySelector('[data-ai-overview]'),value?.documentScore?value:null,{chapter:activeResultChapter!=='all'});aiSentenceView.render(value.findings||[]);}
@@ -224,8 +229,16 @@ export function renderTextNovel(container){
   list.addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.edit){documentGeneration++;documentBusy=false;documentPick.disabled=false;container.querySelector('[data-save]').disabled=false;documentStatus.textContent='选择文档后读取正文，请核对后添加章节。';const chapter=chapters.find(item=>item.id===button.dataset.edit);editId=chapter.id;pendingSource=chapter.source?{...chapter.source}:null;resetImport();form.elements.importUrl.value=chapter.source?.url||'';setPlatform(chapter.platform||chapter.source?.site);form.elements.chapterTitle.value=chapter.title;form.elements.content.value=chapter.content;form.elements.document.value='';container.querySelector('[data-file-name]').textContent=chapter.file?.name||'TXT、MD、DOCX';container.querySelector('[data-count]').textContent=`${chapter.content.length.toLocaleString()} / 100,000 字`;container.querySelector('[data-save]').textContent='保存章节';container.querySelector('[data-cancel-edit]').hidden=false;form.elements.chapterTitle.focus();}else if(button.dataset.remove){const index=chapters.findIndex(item=>item.id===button.dataset.remove);chapters.splice(index,1);if(editId===button.dataset.remove)resetForm();invalidate();renderList();}});
   list.addEventListener('change',event=>{if(!event.target.dataset.select)return;chapters.find(item=>item.id===event.target.dataset.select).selected=event.target.checked;invalidate();updateSelection();});
   container.querySelectorAll('[name=checks]').forEach(input=>input.addEventListener('change',invalidate));
-  const rewriteController=createNovelRewriteController({container,chapters,getWorkTitle:()=>form.elements.workTitle.value,apiInvoke:payload=>globalThis.Veritas.api.invoke('/text/novel',payload),canUseSuggestions:()=>Boolean(currentResult?.aiRisk)&&!drafts.changed()&&!drafts.busy(),canOpenSnapshot:()=>!isDetecting&&!drafts.changed()&&!drafts.busy(),drafts,onDraftApplied:location=>{if(location)aiReview.focusDraft(location);else aiReview.edit();},onRestore:restored=>{if(chapters.length)return;form.elements.workTitle.value=restored.workTitle;chapters.push(...restored.chapters);nextId=Math.max(0,...chapters.map(item=>Number(item.id)||0))+1;renderList();},onShowSnapshot:run=>{retry.clear();currentResult=run.result;currentReportMeta=run.reportMeta;const storedChapters=run.sourceChapters||(run.reportMeta?.chapters||[]).map(item=>({id:item.chapterId,title:item.chapter,platform:item.platform,content:item.content}));if(storedChapters.length)renderChapterResultTabs(storedChapters);container.querySelector('.text-result-grid').hidden=false;container.querySelector('[data-result-empty]').hidden=true;resultServiceTabs.show([...(currentResult.aiRisk?['ai-risk']:[]),...(currentResult.quality?['quality']:[])]);if(run.selectedChapterId)selectResultChapter(run.selectedChapterId);else renderCurrentResult();resultStatus.textContent='已加载历史结果';resultStatus.className='text-status is-success';exportAi.disabled=!currentResult?.aiRisk;exportSecondary.disabled=!currentResult?.quality;container.querySelector('[data-report-empty]').hidden=false;container.querySelector('[data-report]').hidden=true;selectTab('detection');}});
-  drafts.subscribe(()=>{rewriteController.refresh();for(const tab of chapterResultTabs.querySelectorAll('[data-result-chapter]')){const id=tab.dataset.resultChapter,chapter=resultChapters.find(item=>item.chapterId===id);tab.textContent=(chapter?.chapter||'全文')+(drafts.changed(id==='all'?undefined:id)?' · 已修改':'');}});
+  const rewriteController=createNovelRewriteController({container,chapters,getWorkTitle:()=>form.elements.workTitle.value,apiInvoke:payload=>globalThis.Veritas.api.invoke('/text/novel',payload),canUseSuggestions:()=>readyResults.has('ai-risk')&&Boolean(currentResult?.aiRisk)&&!drafts.changed()&&!drafts.busy(),canOpenSnapshot:()=>!isDetecting&&!drafts.changed()&&!drafts.busy(),drafts,onDraftApplied:location=>{if(location)aiReview.focusDraft(location);else aiReview.edit();},onRestore:restored=>{if(chapters.length)return;form.elements.workTitle.value=restored.workTitle;chapters.push(...restored.chapters);nextId=Math.max(0,...chapters.map(item=>Number(item.id)||0))+1;renderList();},onShowSnapshot:run=>{retry.clear();qualityRewriteController.invalidateSuggestions();currentResult=run.result;readyResults=new Set([...(currentResult.aiRisk?['ai-risk']:[]),...(currentResult.quality?['quality']:[])]);currentReportMeta=run.reportMeta;const storedChapters=run.sourceChapters||(run.reportMeta?.chapters||[]).map(item=>({id:item.chapterId,title:item.chapter,platform:item.platform,content:item.content}));if(storedChapters.length)renderChapterResultTabs(storedChapters);container.querySelector('.text-result-grid').hidden=false;container.querySelector('[data-result-empty]').hidden=true;resultServiceTabs.show([...(currentResult.aiRisk?['ai-risk']:[]),...(currentResult.quality?['quality']:[])]);if(run.selectedChapterId)selectResultChapter(run.selectedChapterId);else renderCurrentResult();resultStatus.textContent='已加载历史结果';resultStatus.className='text-status is-success';exportAi.disabled=!currentResult?.aiRisk;exportSecondary.disabled=!currentResult?.quality;container.querySelector('[data-report-empty]').hidden=false;container.querySelector('[data-report]').hidden=true;selectTab('detection');}});
+  const qualityRewriteController=createNovelRewriteController({
+    container,chapters,panel:qualityRewritePanel,source:'quality',drafts,
+    getWorkTitle:()=>form.elements.workTitle.value,getWork:rewriteController.getWork,persistHistory:rewriteController.persistHistory,
+    apiInvoke:payload=>globalThis.Veritas.api.invoke('/text/novel',payload),
+    canUseSuggestions:()=>readyResults.has('quality')&&Boolean(currentResult?.quality)&&!drafts.changed()&&!drafts.busy(),
+    onDraftApplied:location=>{if(location)qualityReview.focusDraft(location);else qualityReview.edit();},
+  });
+  drafts.subscribe(()=>{rewriteController.refresh();qualityRewriteController.refresh();for(const tab of chapterResultTabs.querySelectorAll('[data-result-chapter]')){const id=tab.dataset.resultChapter,chapter=resultChapters.find(item=>item.chapterId===id);tab.textContent=(chapter?.chapter||'全文')+(drafts.changed(id==='all'?undefined:id)?' · 已修改':'');}});
+  qualityRewriteController.refresh();
   rewriteController.restore();
   async function detectEdited(documents){
     if(isDetecting)return;
@@ -241,7 +254,7 @@ export function renderTextNovel(container){
     resultStatus.textContent='正在准备检测…';
     isDetecting=true;drafts.setBusy(true);
     try{
-      const versions=await rewriteController.prepareDetection({workTitle,documents,isCurrent:()=>preparingGeneration===detectionGeneration});
+      const versions=await rewriteController.prepareDetection({workTitle,documents,acceptedProposalIds:qualityRewriteController.acceptedIds(),isCurrent:()=>preparingGeneration===detectionGeneration});
       if(preparingGeneration!==detectionGeneration)return;
       for(const value of versions){
         const live=chapters.find(chapter=>chapter.id===value.chapterId);
@@ -259,7 +272,7 @@ export function renderTextNovel(container){
     const button=container.querySelector('[data-detect]'),items=structuredClone(selected()),message=container.querySelector('[data-operation-message]');message.textContent='';if(!items.length){message.textContent='请先在“作品与章节”中勾选至少一个章节。';return;}const workTitle=form.elements.workTitle.value.trim();if(!workTitle){message.textContent='请先填写作品名称。';return;}const chosen=Array.from(container.querySelectorAll('[name=checks]:checked')).map(input=>input.value);if(!chosen.length){message.textContent='请至少选择一个检测项目。';return;}
     try{if(!ensureDetectionAllowed(1))return;}catch(cause){message.textContent=cause.message;return;}
     const runId=crypto.randomUUID();
-    retry.clear();const generation=++detectionGeneration;isDetecting=true;drafts.setBusy(true);rewriteController.invalidateSuggestions();resultModes.show(false);
+    retry.clear();readyResults.clear();const generation=++detectionGeneration;isDetecting=true;drafts.setBusy(true);rewriteController.invalidateSuggestions();qualityRewriteController.invalidateSuggestions();resultModes.show(false);qualityModes.show(false);
     const services=chosen.map(id=>id==='ai-risk'
       ? {id,label:'AI内容分析',resultKey:'aiRisk',run:()=>globalThis.Veritas.api.invoke('/text/novel',createNovelDetectionPayload({workTitle,chapters:items,checks:['ai-risk']}),{runId})}
       : {id,label:'重复与水稿检测',resultKey:'quality',run:()=>globalThis.Veritas.api.invoke('/text/novel',createNovelDetectionPayload({workTitle,chapters:items,checks:['repetition','padding']}),{runId})});
@@ -285,7 +298,7 @@ export function renderTextNovel(container){
           </div>
         </div>`;
     }
-    const liveOutcomes={};let settled=0,aiCapture=Promise.resolve(false);
+    const liveOutcomes={};let settled=0,resultCapture=Promise.resolve(false);
     try{
       const outcomes=await runIndependentResultServices(services,event=>{
         if(generation!==detectionGeneration)return;
@@ -295,11 +308,12 @@ export function renderTextNovel(container){
           setResultServiceState(container,event.id,'completed',`${event.service.label}已完成`);
           currentResult=mergeIndependentResultServices(services,liveOutcomes,apiError);
           renderCurrentResult();
-          if(event.id==='ai-risk'){
+          if(event.id==='ai-risk'||event.id==='quality'){
             currentReportMeta={title:workTitle,scope:`${items.length}章：${items.map(item=>item.title).join('、')}`,chapters:resultChapters};
-            aiCapture=rewriteController.captureDetection({workTitle,detectedChapters:items,result:currentResult,reportMeta:currentReportMeta,runId,isCurrent:()=>generation===detectionGeneration})
-              .then(ready=>{if(ready&&generation===detectionGeneration)drafts.setBusy(false);return ready;})
-              .catch(error=>{if(generation===detectionGeneration)message.textContent=error.message||'AI结果保存失败，请重试。';return false;});
+            const snapshot=currentResult,reportMeta=currentReportMeta;
+            resultCapture=resultCapture.then(()=>rewriteController.captureDetection({workTitle,detectedChapters:items,result:snapshot,reportMeta,runId,isCurrent:()=>generation===detectionGeneration}))
+              .then(ready=>{if(ready&&generation===detectionGeneration){if(snapshot.aiRisk)readyResults.add('ai-risk');if(snapshot.quality)readyResults.add('quality');drafts.setBusy(false);}return ready;})
+              .catch(error=>{if(generation===detectionGeneration)message.textContent=error.message||'检测结果保存失败，请重试。';return false;});
           }
         }else{
           const reason=apiError(event.error);setResultServiceState(container,event.id,'failed',`${event.service.label}失败：${reason}`);
@@ -308,7 +322,7 @@ export function renderTextNovel(container){
         }
         if(settled<services.length){resultStatus.textContent=`处理中 · ${settled}/${services.length}`;resultStatus.className='text-status is-running';}
       });
-      await aiCapture;
+      await resultCapture;
       if(generation!==detectionGeneration)return;
       isDetecting=false;
       const result=mergeIndependentResultServices(services,outcomes,apiError),completed=services.length-result.incompleteServices.length;
@@ -327,6 +341,7 @@ export function renderTextNovel(container){
         if(value.status==='failed'){container.querySelector('[data-report]').hidden=true;container.querySelector('[data-report-empty]').hidden=false;return;}
         renderReportSummary(value);
         await rewriteController.captureDetection({workTitle,detectedChapters:items,result:value,reportMeta:currentReportMeta,runId,isCurrent:()=>generation===detectionGeneration});
+        if(generation===detectionGeneration){if(value.aiRisk)readyResults.add('ai-risk');if(value.quality)readyResults.add('quality');}
       }});
       resultStatus.textContent=result.status==='completed'?'已完成':result.status==='partial'?'部分完成':'检测失败';resultStatus.className=`text-status ${result.status==='completed'?'is-success':result.status==='partial'?'is-warning':'is-error'}`;
       if(result.status==='failed'){completion.textContent=`未完成：${result.incompleteServices.map(item=>`${item.label}（${item.reason}）`).join('；')}`;completion.hidden=false;completion.className='text-result-completion is-warning';}

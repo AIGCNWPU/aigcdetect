@@ -93,7 +93,7 @@ try{
   await novelAi.getByLabel('编辑正文：甲章',{exact:true}).fill(a);
   await page.getByRole('button',{name:'撤回全部已接受建议'}).click();
   assert.equal(await novelAi.getByLabel('编辑正文：甲章',{exact:true}).inputValue(),a);
-  assert.match(await page.locator('[data-rewrite-status]').innerText(),/涉及手动编辑/);
+  assert.match(await page.locator('[data-rewrite-panel] [data-rewrite-status]').innerText(),/涉及手动编辑/);
   await page.getByLabel('筛选修改建议',{exact:true}).selectOption('all');await page.getByRole('button',{name:'接受全部选中章节'}).click();
   await page.getByRole('tab',{name:'乙章',exact:true}).click();
   const b=`${originals[1]}\n乙章的手动编辑说明，交代人物进入院落后如何交换记录，并明确新的行动方向。`;

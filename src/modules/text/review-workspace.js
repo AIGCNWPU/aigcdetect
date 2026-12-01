@@ -269,9 +269,9 @@ export function createReviewWorkspace({ list, kind, paragraphChars = 700, onSele
       scrollInside(sourceBody, editor); editor.animate([{ backgroundColor: '#fff0bf' }, { backgroundColor: '#fff' }], { duration: 1000 });
       announcement.textContent = '已定位本次修改，可继续编辑或开始检测。';
     },
-    mergePanel(panel) {
+    mergePanel(panel, { suggestionsLabel = '修改建议' } = {}) {
       const tabs = element('div', 'text-review-result-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', '检测与改写');
-      const findings = button('检测片段'), suggestions = button('修改建议');
+      const findings = button('检测片段'), suggestions = button(suggestionsLabel);
       findings.setAttribute('role', 'tab'); suggestions.setAttribute('role', 'tab'); tabs.append(findings, suggestions); resultHead.append(tabs); problems.append(panel);
       let showing = false;
       const show = value => { showing = value; list.hidden = value; panel.hidden = !value; if (aiFilterBar) aiFilterBar.hidden = value; empty.hidden = value || Boolean(visible().length); findings.setAttribute('aria-selected', String(!value)); suggestions.setAttribute('aria-selected', String(value)); };

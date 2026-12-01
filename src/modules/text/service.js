@@ -100,7 +100,7 @@ function contentHash(value) {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
-function validateRewriteFragments(chapter, rawFragments) {
+function validateRewriteFragments(chapter, rawFragments, source = 'ai') {
   analysisError(Array.isArray(rawFragments) && rawFragments.length, 'NO_REWRITE_FRAGMENTS', `章节“${chapter.title}”没有可改写的AI风险片段。`, 422);
   analysisError(rawFragments.length <= MAX_REWRITE_FRAGMENTS, 'TOO_MANY_REWRITE_FRAGMENTS', `单章最多提交 ${MAX_REWRITE_FRAGMENTS} 个改写片段。`, 413);
   const ids = new Set();
@@ -114,7 +114,7 @@ function validateRewriteFragments(chapter, rawFragments) {
     analysisError(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= chapter.content.length, 'INVALID_REWRITE_FRAGMENTS', '改写片段位置超出章节原文范围。', 422);
     analysisError(start >= previousEnd, 'INVALID_REWRITE_FRAGMENTS', '改写片段必须按原文顺序且不能重叠。', 422);
     analysisError(chapter.content.slice(start, end) === before, 'STALE_REWRITE_SOURCE', '改写片段与当前章节原文不一致，请重新检测。', 409);
-    analysisError(['ai', 'suspected-ai'].includes(label), 'INVALID_REWRITE_FRAGMENTS', '仅AI或疑似AI片段可生成改写建议。', 422);
+    analysisError((source === 'quality' ? ['repetition', 'padding'] : ['ai', 'suspected-ai']).includes(label), 'INVALID_REWRITE_FRAGMENTS', source === 'quality' ? '仅重复或水稿片段可生成优化建议。' : '仅AI或疑似AI片段可生成改写建议。', 422);
     ids.add(fragmentId);
     previousEnd = end;
     return {
@@ -125,13 +125,14 @@ function validateRewriteFragments(chapter, rawFragments) {
       end,
       before,
       label,
+      ...(source === 'quality' ? { guidance: cleanString(item?.guidance, 1200) } : {}),
       contextBefore: chapter.content.slice(Math.max(0, start - 300), start),
       contextAfter: chapter.content.slice(end, Math.min(chapter.content.length, end + 300)),
     };
   });
 }
 
-function normalizeRewriteFindings(output, fragments) {
+function normalizeRewriteFindings(output, fragments, sourceKind = 'ai') {
   const values = Array.isArray(output?.findings) ? output.findings : [];
   analysisError(values.length === fragments.length, 'MODEL_RESPONSE_INVALID', '模型返回的改写建议数量与请求片段不一致。', 502);
   const byId = new Map(fragments.map(item => [item.modelFragmentId, item]));
@@ -141,7 +142,9 @@ function normalizeRewriteFindings(output, fragments) {
     const source = byId.get(fragmentId);
     const after = typeof item?.after === 'string' ? item.after.trim() : '';
     analysisError(source && !seen.has(fragmentId), 'MODEL_RESPONSE_INVALID', '模型返回了未知或重复的改写片段。', 502);
-    analysisError(after && after.length <= MAX_REWRITE_OUTPUT_CHARS, 'MODEL_RESPONSE_INVALID', '模型返回的改写文本为空或过长。', 502);
+    const deletion = sourceKind === 'quality' && item?.operation === 'delete' && typeof item.after === 'string' && after === '';
+    analysisError((after || deletion) && after.length <= MAX_REWRITE_OUTPUT_CHARS, 'MODEL_RESPONSE_INVALID', '模型返回的改写文本为空或过长。', 502);
+    analysisError(!deletion || (source.contextBefore.trim() || source.contextAfter.trim()), 'MODEL_RESPONSE_INVALID', '不能通过优化建议删除整章正文。', 502);
     seen.add(fragmentId);
     return {
       proposalId: `rewrite-${fragmentId}`,
@@ -152,6 +155,7 @@ function normalizeRewriteFindings(output, fragments) {
       end: source.end,
       before: source.before,
       after,
+      ...(deletion ? { operation: 'delete' } : {}),
       reason: cleanString(item?.reason, 300) || '调整机械表达并保留原意与叙事关系。',
       label: source.label,
     };
@@ -159,6 +163,8 @@ function normalizeRewriteFindings(output, fragments) {
 }
 
 async function rewriteNovel(payload, context) {
+  const source = payload?.source || 'ai';
+  analysisError(['ai', 'quality'].includes(source), 'INVALID_REQUEST', '不支持的改写来源。');
   const workTitle = cleanString(payload?.work?.title, 120);
   analysisError(workTitle, 'INVALID_REQUEST', '请提供作品名称。');
   analysisError(Array.isArray(payload?.chapters) && payload.chapters.length > 0, 'INVALID_REQUEST', '请至少提交一个章节。');
@@ -179,24 +185,24 @@ async function rewriteNovel(payload, context) {
   });
   analysisError(totalChars <= MAX_NOVEL_CHARS, 'CONTENT_TOO_LARGE', `单次小说改写正文总量不能超过 ${MAX_NOVEL_CHARS} 字。`, 413);
   // 章节聚合结果中的片段编号只在本章内唯一；模型请求使用跨章唯一的内部编号。
-  const fragments = chapters.flatMap((chapter, chapterIndex) => validateRewriteFragments(chapter, chapter.rawFragments)
-    .map((fragment, fragmentIndex) => ({ ...fragment, modelFragmentId: `rw-c${chapterIndex + 1}-f${fragmentIndex + 1}` })));
+  const fragments = chapters.flatMap((chapter, chapterIndex) => validateRewriteFragments(chapter, chapter.rawFragments, source)
+    .map((fragment, fragmentIndex) => ({ ...fragment, modelFragmentId: `${source === 'quality' ? 'qw' : 'rw'}-c${chapterIndex + 1}-f${fragmentIndex + 1}` })));
   analysisError(fragments.length, 'NO_REWRITE_FRAGMENTS', '没有可改写的AI风险片段。', 422);
   const modelClient = context.modelClient || createTextModelClient();
   const output = await modelClient.analyze({
-    task: 'novel_rewrite',
+    task: source === 'quality' ? 'novel_quality_rewrite' : 'novel_rewrite',
     requestId: context.requestId,
     payload: {
       workTitle,
       chapters: chapters.map(({ chapterId, title, version }) => ({ chapterId, title, version })),
-      fragments: fragments.map(({ modelFragmentId, chapterId, chapter, before, label, contextBefore, contextAfter }) => ({ fragmentId: modelFragmentId, chapterId, chapter, before, label, contextBefore, contextAfter })),
+      fragments: fragments.map(({ modelFragmentId, chapterId, chapter, before, label, guidance, contextBefore, contextAfter }) => ({ fragmentId: modelFragmentId, chapterId, chapter, before, label, ...(guidance ? { guidance } : {}), contextBefore, contextAfter })),
     },
   });
   return {
     status: 'completed',
     workTitle,
     chapters: chapters.map(chapter => ({ chapterId: chapter.chapterId, chapter: chapter.title, version: chapter.version, contentHash: contentHash(chapter.content) })),
-    proposals: normalizeRewriteFindings(output, fragments),
+    proposals: normalizeRewriteFindings(output, fragments, source),
     notice: '改写建议需人工核对；系统不保证修改后检测分数下降。',
   };
 }

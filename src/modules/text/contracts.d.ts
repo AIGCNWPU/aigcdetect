@@ -254,11 +254,13 @@ export interface NovelRewriteFragment {
   start: number;
   end: number;
   text: string;
-  label: 'ai' | 'suspected-ai';
+  label: 'ai' | 'suspected-ai' | 'repetition' | 'padding';
+  guidance?: string;
 }
 
 export interface NovelRewriteRequest {
   action: 'rewrite';
+  source?: 'ai' | 'quality';
   work: { title: string };
   chapters: Array<{
     localId: string;
@@ -279,8 +281,9 @@ export interface NovelRewriteProposal {
   end: number;
   before: string;
   after: string;
+  operation?: 'delete';
   reason: string;
-  label: 'ai' | 'suspected-ai';
+  label: 'ai' | 'suspected-ai' | 'repetition' | 'padding';
 }
 
 export interface NovelRewriteResult {
