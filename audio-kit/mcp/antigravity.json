@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "veritas-audio": {
+      "serverUrl": "https://api.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer REPLACE_WITH_API_KEY"
+      },
+      "timeoutSeconds": 1020,
+      "enabledTools": [
+        "detect_audio_forgery"
+      ]
+    }
+  }
+}

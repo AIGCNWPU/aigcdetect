@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "veritas-audio": {
+      "url": "https://api.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${AUDIO_API_KEY}"
+      },
+      "timeout": 1020,
+      "exposure": "direct",
+      "description": "音频鉴伪 / audio deepfake and voice clone detection; 输入公网音视频直链，直接返回最终结果。"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "veritas-audio": {
+      "command": "uv",
+      "args": ["run", "--python", "3.11", "/ABSOLUTE/PATH/aigcdetect/audio-kit/mcp/stdio.py"],
+      "env": {"AUDIO_API_URL": "https://api.example.com", "AUDIO_API_KEY": "REPLACE_WITH_API_KEY"}
+    }
+  }
+}
