@@ -2,7 +2,7 @@
   "mcpServers": {
     "veritas-audio-test": {
       "type": "streamableHttp",
-      "url": "https://101.200.176.142/audio-kit/mcp",
+      "url": "https://api.example.com/mcp",
       "headers": {
         "Authorization": "Bearer REPLACE_WITH_AUDIO_KIT_TEST_KEY"
       }

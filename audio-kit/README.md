@@ -317,114 +317,182 @@ python -m unittest discover -s audio-kit/mcp -p 'test_*.py' -v
 
 ---
 
-## 阿里云百炼上线测试（2026-11-26）
+## 同门接入与阿里云百炼配置
 
-### 接入方式与当前状态
+代码位于独立分支 `fwl/audio-api-mcp`，核心功能都在 `audio-kit/`。拉取已有仓库时运行：
 
-使用百炼自定义 MCP 的“脚本部署 → 安装方式 `http`”，登记我们自己运行的 Remote MCP。此方式是注册现有端点，代码仍由我们的服务器运行；不需要把本目录发布到 PyPI，也不需要再次通过 AI 网关把 API 转成 MCP。[官方接入说明](https://help.aliyun.com/zh/model-studio/custom-mcp)、[已有 MCP 注册说明](https://help.aliyun.com/zh/model-studio/managed-agents-custom-mcp-skills)。
+```bash
+git fetch origin
+git switch --track origin/fwl/audio-api-mcp
+# 已有本地同名分支则直接 git switch fwl/audio-api-mcp
+```
 
-当前已有本地和服务器内网真实推理验证，但尚未完成百炼平台调用。2026-11-26 检查发现公网 `https://101.200.176.142/` 有可校验的 IP TLS 证书，当前跳转到“剧幕”登录页。`zqy` SSH 环境内未发现相应 Nginx 配置或 80/443 监听，因此不能把该环境的 localhost 当作公网 Nginx 所在主机。
+### 1. 先分清两套密钥
 
-**拟复用现有 HTTPS 入口增加 `/audio-kit/` 路由；以下地址是待配置的测试方案，目前不能直接当作已上线地址使用。**是否允许复用、反代实际可达的上游地址，需由入口管理员（如 yh）确认。原网站保持原路由。
+| 配置项 | 谁生成 / 从哪里获取 | 填在哪里 |
+| --- | --- | --- |
+| 包装服务 Key | 部署者自行生成随机字符串；使用已有服务时向部署者索取 | 服务端 `API_KEYS`；直连 API/MCP 的客户端 `AUDIO_API_KEY`；百炼注册配置的 `Authorization: Bearer ...` |
+| 百炼 Key | 百炼控制台的 API Key 管理页面创建，使用有权访问对应 MCP 的账号/业务空间 | 外部客户端访问百炼生成的 Endpoint 时使用，通常命名 `DASHSCOPE_API_KEY` |
 
-| 用途 | 拟用公网地址 |
-| --- | --- |
-| Remote MCP | `https://101.200.176.142/audio-kit/mcp` |
-| Public API | `https://101.200.176.142/audio-kit/v1/audio/detect` |
-| 存活 / 就绪 | `https://101.200.176.142/audio-kit/healthz` / `readyz` |
+两者不能混用。`API_KEYS` 可以配置多个逗号分隔的 Key，客户端只使用其中一项。`AUDIO_API_KEY` 是客户端约定的变量名，不是第三种密钥。SSH 登录凭据也不是上述任何一种 Key。
 
-### 交给入口管理员的配置要求
+独立部署时，在仓库根目录生成包装服务 Key：
 
-1. 将当前 `audio-kit/` 同步到持久目录，使用 Python 3.11+ 独立环境持续运行 `api/server.py`，连接实际模型地址。无需先 push GitHub。此前 `/tmp` 测试进程已停止，不能把它当作长期服务。Docker 不是本轮测试前提。
-2. 设置非空 `API_KEYS`（建议百炼专用测试 Key），设置 `MCP_ALLOWED_HOSTS=101.200.176.142,101.200.176.142:443,127.0.0.1:*,localhost:*`。Host/Origin 列表会去除逗号两侧空白。Origin 只按实际可信来源配置，不应为了联调设成全部放行。
-3. 在已有 HTTPS server 内增加下面的独立路径反代。`WRAPPER_INTERNAL_HOST` 必须替换为**从 Nginx 所在网络可达**的包装服务地址，不能未经确认填写 localhost。
+```bash
+mkdir -p audio-kit/.local
+(umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > audio-kit/.local/test.key)
+```
 
-```nginx
-# 放入原 HTTPS server 内，不新增覆盖原网站的 location /。
-location /audio-kit/ {
-    # 尾部 / 必须保留：将 /audio-kit/mcp 转为包装层的 /mcp。
-    proxy_pass http://WRAPPER_INTERNAL_HOST:8800/;
-    proxy_http_version 1.1;
-    proxy_set_header Host $http_host;
-    proxy_set_header Authorization $http_authorization;
-    proxy_set_header Connection "";
-    proxy_buffering off;
-    proxy_request_buffering off;
-    client_max_body_size 81m;
-    client_body_timeout 60s;
-    proxy_connect_timeout 5s;
-    proxy_read_timeout 1020s;
-    proxy_send_timeout 1020s;
-    access_log off;
+只在首次部署时生成；不要重复执行覆盖正在使用的 Key。已有服务的使用者不能自行生成一个新 Key 就直接调用，必须使用服务端认可的 Key。
+
+真实 Key 不随代码分发：`audio-kit/.env`、`audio-kit/.local/` 和项目 `.codex/config.toml` 均被 Git 忽略。同门拉取后需要自己配置。仓库里的 `REPLACE_WITH_...`、`your-api-key` 都是占位符。轮换包装 Key 后同步更新百炼的 Header；轮换百炼 Key 后同步更新客户端。
+
+### 2. 启动包装服务并提供公网入口
+
+准备 Python 3.11+、uv，以及可以访问的模型推理接口。所有命令从仓库根目录执行。
+
+若模型在远程服务器、包装服务在本机，先在一个终端建立 SSH 转发（替换尖括号参数）：
+
+```bash
+ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+  -L 127.0.0.1:18800:127.0.0.1:8000 -p <SSH_PORT> <USER>@<SERVER_IP>
+```
+
+另一个终端启动包装服务：
+
+```bash
+API_KEYS="$(cat audio-kit/.local/test.key)" \
+AUDIO_UPSTREAM_URL=http://127.0.0.1:18800 \
+uv run --python 3.11 audio-kit/api/server.py
+```
+
+模型与包装服务在同一服务器时可直接填写 `http://127.0.0.1:8000`，无需 SSH 转发。运行 `curl http://127.0.0.1:8800/readyz`，应返回 `{"status":"ready"}`。`/healthz` 和 Docker healthy 只代表包装进程存活，不能代替就绪检查。
+
+临时公网测试：安装 cloudflared 后在另一个终端运行：
+
+```bash
+cloudflared tunnel --url http://127.0.0.1:8800 --protocol http2
+```
+
+记录生成的 `https://xxx.trycloudflare.com`。停止并重新启动**包装服务**，增加实际域名白名单（不带 https:// 和路径）：
+
+```bash
+API_KEYS="$(cat audio-kit/.local/test.key)" \
+AUDIO_UPSTREAM_URL=http://127.0.0.1:18800 \
+MCP_ALLOWED_HOSTS='xxx.trycloudflare.com,127.0.0.1:*,localhost:*' \
+uv run --python 3.11 audio-kit/api/server.py
+```
+
+从公网访问 `https://xxx.trycloudflare.com/readyz` 验证入口。此时 MCP 地址为 `/mcp`，API 地址为 `/v1/audio/detect`。
+
+临时链路为：客户端 → 百炼 → Cloudflare → 本机包装服务 → SSH → 模型。电脑关机、休眠或断网都会影响可用性；隧道失效重建后域名可能变化，需更新白名单及百炼配置。长期使用应将包装服务与正式隧道放在持续运行的服务器并绑定固定域名。HTTP 注册到百炼不等于把本机代码托管到了百炼。
+
+如果管理员用 Nginx 以 `/audio-kit/` 前缀反代，公网 MCP 路径才是 `/audio-kit/mcp`；不要把此前的服务器 IP 或临时域名当成永久地址。反代应转发 Authorization、保留正确 Host，且不能跳转到网页登录页。参见 [`nginx.example.conf`](nginx.example.conf)。
+
+### 3. 在百炼创建自定义 MCP
+
+进入 MCP 管理 → 自定义服务 → 创建 MCP 服务 → 使用脚本部署：
+
+- 名称：`VERITAS音频鉴伪`。
+- 描述：`输入公网音频直链，检测 AI 合成语音、声音克隆及局部伪造，返回最终检测结论和可用定位信息。`
+- 安装方式：`MCP服务地址（http）`。
+- 配置：使用 [`mcp/bailian.json`](mcp/bailian.json)，将 URL 和 Key 占位符替换为自己部署的值：
+
+```json
+{
+  "mcpServers": {
+    "veritas-audio": {
+      "type": "streamableHttp",
+      "url": "https://你的公网域名/mcp",
+      "headers": {
+        "Authorization": "Bearer 你的包装服务Key"
+      }
+    }
+  }
 }
 ```
 
-这条路径应直接进入包装层 Bearer 鉴权，不能被原网站的 Cookie 登录流程重定向到 `/internal-login`。若已有站点级登录拦截，需管理员为这条机器调用路径单独处理，不能关闭原网站整体登录保护。无需开放模型 8000 到公网。
+Header 中保留 `Bearer` 后的一个空格。这里填包装服务 Key，**不是百炼 Key**。提交部署后，在“工具”页检查是否发现 `detect_audio_forgery`。
 
-### 先在公网检查，再注册百炼
-
-在服务器外部运行（替换 Key；不要将真实 Key 写入 Git）：
-
-```bash
-export AUDIO_API_KEY='替换为包装层测试Key'
-curl --fail-with-body https://101.200.176.142/audio-kit/readyz
-
-# 只检查工具发现，不触发推理。
-curl --fail-with-body \
-  -H "Authorization: Bearer $AUDIO_API_KEY" \
-  -H 'Content-Type: application/json' \
-  -H 'Accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' \
-  https://101.200.176.142/audio-kit/mcp
-```
-
-预期 readyz 为 200 且 ready，工具列表包含 `detect_audio_forgery`。这是本服务 stateless 模式下的快速检查，完整握手由 MCP 客户端执行。若得到 302 或登录 HTML，说明仍进了网站登录路由；不要加 `curl -L` 掩盖它。不带 Key 调用 MCP 应为 401。
-
-### 百炼控制台填写
-
-进入 MCP 管理 → 自定义 → 创建 MCP 服务 → 使用脚本部署，安装方式选 `http`。名称可填“VERITAS 音频鉴伪测试”，描述可填“检测合成语音和声音克隆，输入音频公网直链，返回检测结论、模型分数和可疑区间”。粘贴 [`mcp/bailian.json`](mcp/bailian.json)，将 Key 占位符替换为服务器 `API_KEYS` 中的一项。
-
-`type` 精确填写 `streamableHttp`，URL 使用 `/audio-kit/mcp`；不要填 `/sse`、API 检测路径或本机 localhost。Header 中是**我们包装层的 Key**，不是阿里云 `DASHSCOPE_API_KEY`。[官方 Header 配置示例](https://help.aliyun.com/zh/model-studio/managed-agents-custom-mcp-skills)、[HTTP 类型与请求头说明](https://help.aliyun.com/zh/model-studio/mcp-api/server/create)。
-
-服务可用后，先在详情页“工具”中检查并调用 `detect_audio_forgery`，参数示例：
+在工具测试的代码模式中填整个对象：
 
 ```json
-{"audio_url":"https://你的OSS公网地址/short.wav?预签名参数"}
+{"audio_url":"https://你的公网存储地址/short.wav"}
 ```
 
-第一次用 4–10 秒的小 WAV/MP3，链接在测试期间保持有效；不要给电脑路径、OSS 控制台页面或登录后的下载页面。链接由我们的服务器下载，百炼传入 URL 并不意味着它会自动把聊天附件转成可用直链。
+若界面显示单独的 `audio_url` 文本框，只填网址，不额外加引号。URL 必须是公网可下载的文件直链，不能是本地路径、登录网页或存储桶控制台页面。先用 4–10 秒 WAV 测试，再测长音频。成功应返回实际结果及 requestId；仅看到工具列表还不算推理成功。
 
-工具测试成功后，在百炼测试智能体中添加并启用该自定义 MCP，再用自然语言让它检测同一个链接。验收时确认有真实工具调用记录、`isError=false`、检测结论和中文摘要，不能仅凭模型口头说“已检测”判定成功。若用 Managed Agents API 挂载，应使用控制台分配的服务 ID，而不是显示名称，并启用相应工具。[Managed Agents 挂载规则](https://help.aliyun.com/zh/model-studio/managed-agents-custom-mcp-skills)。
+修改 URL 或 Header：先**停止当前部署 → 编辑 MCP 服务配置 → 重新部署**。运行中只能编辑名称和描述，不能直接修改连接配置。无需为每次地址变动新建服务；如果确实重新创建了服务，百炼生成的 Endpoint 也会改变，客户端需要同步更新。[官方创建与修改流程](https://docs.agent.bailian.aliyun.com/zh/mcp/custom-services)。
 
-### 本轮通过标准与限制
+### 4. Codex 等客户端通过百炼调用
 
-- **入口**：公网 TLS、就绪探针、Bearer 鉴权和 MCP 工具发现通过。
-- **平台**：百炼工具页及测试智能体各完成一次真实短音频检测，保存 requestId、耗时与脱敏结果。
-- **长音频**：再测 30/60 秒音频。此前 60 秒输入的服务器推理请求约 86 秒；我们的 1020 秒超时不等于百炼也等待这么久。本接入文档没有明确该入口统一的工具执行超时，须在实际平台核实，不能套用其他百炼产品的超时值。超时后先查服务日志，勿盲目重复触发 GPU 推理。[百炼超时排查](https://help.aliyun.com/zh/model-studio/mcp-faq)。
-- **视频**：暂不作为首轮通过条件。此前 MP4 直调上游也返回 `NoBackendError`，须上游负责人确认解码能力后另测。
-- **范围**：注册自定义服务用于当前账号及授权用户测试，不等于公开上架 MCP 市场或向所有百炼用户发布。[自定义服务访问范围](https://help.aliyun.com/zh/model-studio/mcp-faq)。
+服务详情页 → “外部调用 / 使用 MCP SDK 调用” → 复制 **Streamable HTTP Endpoint**，形如：
 
-若公网入口无法复用，再由部署负责人提供独立测试入口；不必先迁移 GPU 模型或重写我们的包装层。
+```text
+https://dashscope.aliyuncs.com/api/v1/mcps/mcp-你的服务ID/mcp
+```
 
+这里使用百炼生成的地址；它与上一步填入百炼的 Cloudflare 地址是两个不同入口。点击“查看 API Key”或进入百炼 API Key 管理获取相应凭据。
 
-### 本地 Cloudflare 临时公网测试
+项目根目录创建 `.codex/config.toml`，保留已有其他配置，只新增或更新同名 MCP 段：
 
-已安装 cloudflared，可采用“百炼 → Cloudflare Quick Tunnel → 本机 API/MCP → SSH → 服务器模型”的临时链路。它不要求 Cloudflare 账号，不替代正式服务器部署。
+```toml
+[mcp_servers.veritas_audio]
+url = "https://dashscope.aliyuncs.com/api/v1/mcps/mcp-你的服务ID/mcp"
+bearer_token_env_var = "DASHSCOPE_API_KEY"
+startup_timeout_sec = 60
+tool_timeout_sec = 180
+```
 
-本机测试运行文件集中在被 Git 忽略的 `.local/`：
+让启动 Codex 的进程环境包含 `DASHSCOPE_API_KEY`。终端里 export 不会自动传给已经打开的桌面应用。桌面应用不方便设置环境变量时，可删除上面的 `bearer_token_env_var`，改用以下本地配置（二选一）：
 
-- `public-url.txt`：当前公网根地址，MCP 路径为 `/mcp`，API 路径为 `/v1/audio/detect`。
-- `bailian.json`：含当前地址与测试 Key 的完整百炼配置，权限为 600；仅粘贴到自己的百炼控制台，不提交 Git 或公开分享。
-- `api.log`、`ssh.log`、`cloudflared.log`：三个进程的日志；对应 `.pid` 文件记录进程号。
-- `public-api-result.json`、`public-mcp-result.json`：本轮公网实测结果。
+```toml
+[mcp_servers.veritas_audio.http_headers]
+Authorization = "Bearer 你的百炼APIKey"
+```
 
-使用时保持电脑联网、不休眠，三个进程均运行。Quick Tunnel 重启可能换地址，届时需更新 MCP_ALLOWED_HOSTS 以及百炼配置。不要给这个机器调用入口添加邮箱验证码或网页登录。临时隧道不支持 SSE；当前 MCP 采用 stateless + JSON 响应，需以实际平台联调结果为准。Cloudflare 与百炼的外层超时不会因本服务的 1020 秒设置而自动延长，先用短音频验证。
+含密钥文件执行 `chmod 600 .codex/config.toml`，不要提交或公开分享。项目已提供 `.codex/.gitignore` 排除该文件。在信任的本项目中新开会话，并明确要求直接使用 `veritas_audio` 的 `detect_audio_forgery`，传入 `audio_url`；不要让代理用 shell/curl 代替原生工具调用。原生 MCP 调用记录应包含服务器名、工具名和返回结果。
 
+其他客户端可参考 `mcp/` 下各自模板：通过百炼时，将地址替换为百炼 Endpoint，并使用百炼 Key；直接访问自建 `/mcp` 时则使用包装服务 Key。远程 MCP 不接受电脑本地路径，本地文件桥接另见 `mcp/stdio.py`。
 
-### 当前项目的 Codex 配置
+### 5. 普通 API 与百炼 API 插件
 
-本机 `.codex/config.toml` 已由本地 stdio 切换为百炼远程 Streamable HTTP，服务器名称仍为 `veritas_audio`。调用链为 Codex → 百炼 → Cloudflare → 本机包装服务 → SSH → 服务器模型。工具输入现在是 `audio_url` 公网直链，不再是本机 `audio_path`。
+Public API 可以直接用 Python/curl 调用，不要求注册百炼：
 
-配置只对本项目生效，使用本地 `http_headers` 保存百炼鉴权，文件权限为 600，并由 `.codex/.gitignore` 排除提交。不要将此含凭据的文件作为公开模板。原 stdio 配置备份位于 `.local/codex-stdio.config.toml`。更换密钥时需同步更新项目配置。
+```bash
+export AUDIO_API_KEY="$(cat audio-kit/.local/test.key)"
+curl --fail-with-body --max-time 180 \
+  -H "Authorization: Bearer $AUDIO_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"audio_url":"https://你的公网存储地址/short.wav"}' \
+  https://你的公网域名/v1/audio/detect
+```
 
-项目配置的远程化不代表后端已迁出本机；Cloudflare、API 包装服务与 SSH 隧道仍需运行。新的 Codex 进程会读取项目配置；已有会话如仍显示 audio_path，请在此项目中新开会话后验证 audio_url 工具。原本地文件桥接仍保留在 mcp/stdio.py，仅当前项目接入改为远程。
+若配置百炼“自定义插件”：插件 URL 填公网根地址；服务级鉴权选 Header / bearer，Token 填包装服务 Key 本身（不再加 Bearer）；空 Header 行可删除。工具设置如下：
+
+| 项目 | 填写内容 |
+| --- | --- |
+| 路径 / 方法 / 提交方式 | `/v1/audio/detect` / POST / application/json |
+| 输入 | `audio_url`，String，Body，必填 |
+| 输出顶层 | `data` 为 Object；`requestId` 为 String |
+| data 子字段 | verdict 为 String；pFake、durationSec 为 Number；spoofMethod、spoofMethodLabel 为 String；warnings 为 Array<String> |
+
+`fakeRegion` 可能是字符串 `all` 或二维区间数组，不能准确映射到只支持单一类型的下拉框，插件可先不声明此字段。当前没有 `fakeRegionText` 字段。原始 API/MCP 仍会返回可用的定位信息。
+
+百炼智能体文档写明自定义插件有 5 秒超时限制，尚未确认工具测试窗口是否完全相同；不要把它当成 Remote MCP 的统一超时限制。我们的检测常需几十秒，因此优先使用已验证的 Remote MCP，API 插件在本轮测试中尚未成功验收。[官方插件超时说明](https://help.aliyun.com/zh/model-studio/single-agent-application)。
+
+### 实测状态与排查
+
+2026-11-26 已完成 Codex 原生 MCP 经百炼调用，以及 MCP SDK 经百炼的三次实际检测（约 62、57、64 秒，均 `isError=false`）。这是历史验证，不保证临时域名现在仍在线。真实 Key、Endpoint 配置和本地日志均不随 Git 分发。
+
+| 现象 | 检查事项 |
+| --- | --- |
+| 401 | 使用了哪一套 Key，是否有 Bearer 前缀和空格，Key 是否仍有效 |
+| 百炼返回 MCP 服务不存在 / 404 | 是否删掉或重建服务，客户端是否仍指向旧 Endpoint |
+| DNS resolution failed / Tunnel not found | 临时隧道是否失效；重建后更新白名单和百炼 URL |
+| 421 / Host 拒绝 | `MCP_ALLOWED_HOSTS` 是否包含实际公网域名，修改后是否重启服务 |
+| UNSAFE_URL | 音频链接是否含多余引号、指向私网或不是允许的 HTTP/HTTPS 地址 |
+| 平台超时但后台成功 | 对照 requestId 和服务耗时；延长本地超时不等于延长平台等待时间 |
+| 调用量仍为 0 | 核对服务 ID；本轮出现过实际调用成功但面板为 0，刷新周期和统计范围未获确认，不能据此认定没有调用 |
+
+MP4 曾在直调上游时出现解码失败，视频能力还需上游负责人确认。发布代码不代表完成服务器常驻部署；生产入口、固定域名、持续运行和长音频平台超时仍需部署方验收。
