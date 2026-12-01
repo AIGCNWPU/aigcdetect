@@ -27,7 +27,7 @@ await mkdir('output/text-editor',{recursive:true});
 const done=()=>page.locator('[data-result-status]').filter({hasText:/^(已完成|部分完成|检测失败)$/}).waitFor();
 try{
   await page.goto(`${base}/#/text/news`);
-  const initial='今天记者走访社区，认真核对公共阅读空间的使用情况，记录现场每一位居民对于新增书架和开放时间的意见。';
+  const initial='今天记者走访社区，认真核对公共阅读空间的使用情况，记录现场每一位居民对于新增书架和开放时间的意见，并向工作人员确认后续安排。';
   // 链接材料复检必须提交编辑稿，不能再次回用原提取正文。
   await page.route('**/api/v1/text/news/import',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({data:{title:'编辑新闻',content:initial,sourceUrl:'https://example.com/news/1',finalUrl:'https://example.com/news/1',siteName:'测试站',author:'',publishedAt:'',extractionStatus:'completed',completeness:'unknown',notice:'测试'}})}));
   await page.locator('.text-source-switch label').filter({hasText:'新闻链接'}).click();
@@ -59,7 +59,7 @@ try{
   await page.goto(`${base}/#/text/novel`);
   const originals=[];
   for(const name of ['甲章','乙章']){
-    const content=`${name}的众人沿山路赶往城门，守卫逐一核对姓名和通行凭证后，才将他们带进院落，安排大家休息并整理沿途的见闻。`;originals.push(content);
+    const content=`${name}的众人沿山路赶往城门，守卫逐一核对姓名和通行凭证后，才将他们带进院落，安排大家休息并整理沿途的见闻，随后将核对完毕的记录交给负责值夜的同伴。`;originals.push(content);
     await page.getByLabel('作品名称 *').fill('编辑小说');await page.getByLabel('章节名称 *').fill(name);
     await page.getByLabel('章节正文',{exact:true}).fill(content);await page.getByRole('button',{name:'添加章节',exact:true}).click();
   }
