@@ -5,6 +5,7 @@ tmp/
 *.zip
 .env
 .env.*
+/api.txt
 !.env.example
 !mcp/.env.provider.example
 test-results/
