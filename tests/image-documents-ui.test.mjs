@@ -226,8 +226,34 @@ test("核心计划展示跨材料候选检查与未参与原因，单份检查�
 });
 
 test("功能目录不暴露机构身份，不以身份过滤且选项不含括号备注", () => {
-  assert.deepEqual(Object.values(documentReviewFunctions), ["发票核验", "证件核验", "票据核验", "其他核验"]);
+  assert.deepEqual(Object.values(documentReviewFunctions), ["发票核验", "证件核验", "其他核验"]);
   assert.ok(Object.values(documentReviewFunctions).every(label => !/[()（）]/.test(label)));
+});
+
+test("核查结果带图例：未发现为对号且绿色，发现问题为感叹号且深红", () => {
+  const icon = (found) => `<span class="doc-result-icon" aria-hidden="true">${found ? "❗" : "✅"}</span>`;
+  const render = (score) =>
+    renderDocumentResult(
+      { materials: [{ id: "a", name: "发票.png", pages: [], stages: { mirror: { status: "completed", score }, seed: { status: "completed", score } } }] },
+      "a", [], "single");
+  const clear = render(0.1), hit = render(0.9);
+  assert.ok(clear.includes(`<p class="doc-result-ok"><strong>未发现明显AI生成线索</strong>${icon(false)}</p>`));
+  assert.ok(!clear.includes("❗"));
+  assert.ok(hit.includes(`<p class="doc-result-bad"><strong>发现疑似AI生成线索</strong>${icon(true)}</p>`));
+  assert.ok(!hit.includes('<p class="doc-result-ok">'));
+  assert.ok(!clear.includes('<p class="doc-result-bad">'));
+  // 疑似矛盾 0 项按未发现问题展示；有矛盾或通过项时各自带图例，空态提示与标题左缘对齐
+  const empty = renderDocumentChecks([]);
+  assert.ok(empty.includes(`<summary>${icon(false)}疑似矛盾事实<span class="doc-fact-count">0</span></summary>`));
+  assert.ok(empty.includes('class="doc-muted doc-fact-empty">暂无可展示结果。</p>'));
+  const ref = (value) => ({ materialId: "a", key: "amount", value, source: { observedText: value } });
+  const filled = renderDocumentChecks([
+    { rule: "x", title: "金额", status: "FAIL", evidence: [ref("1")], explanation: "金额不符" },
+    { rule: "y", title: "日期", status: "PASS", evidence: [ref("2")], explanation: "日期有效" },
+  ], { a: "发票.png" });
+  assert.ok(filled.includes(`<summary>${icon(true)}疑似矛盾事实<span class="doc-fact-count">1</span></summary>`));
+  assert.ok(filled.includes(`${icon(true)}发现矛盾`));
+  assert.ok(filled.includes(`${icon(false)}本项通过`));
 });
 
 

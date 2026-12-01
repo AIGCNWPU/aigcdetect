@@ -11,7 +11,6 @@ export const invoiceShowcase = {
       id: "a",
       tab: "发票 A · 核心材料",
       image: "/public/image-examples/invoice/invoice-a.jpg",
-      summary: "购买方 李*娜 · *肉*风味卤牛肉",
       fields: [
         { label: "发票代码", value: "2024330000123" },
         { label: "发票号码", value: "0001345" },
@@ -34,7 +33,6 @@ export const invoiceShowcase = {
       id: "b",
       tab: "发票 B · 辅助材料",
       image: "/public/image-examples/invoice/invoice-b.jpg",
-      summary: "购买方 江*速 · 贵州茅台酒业*飞天系列",
       fields: [
         { label: "发票代码", value: "2024330000123" },
         { label: "发票号码", value: "0001345" },

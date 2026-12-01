@@ -65,8 +65,14 @@ test("展示区渲染两份材料、默认选中核心材料且不显示内部�
   assert.equal((html.match(/role="tabpanel"/g) || []).length, 2);
   assert.match(html, /aria-selected="true"[^>]*data-doc-example-tab="a"/);
   assert.match(html, /data-doc-example-panel="b"[^>]*hidden/);
-  assert.equal((html.match(/<h4>发现异常<small>3 项/g) || []).length, 2);
-  assert.equal((html.match(/<h4>未发现异常<small>3 项/g) || []).length, 2);
+  // 结果标题带图例：发现异常为感叹号，未发现异常为对号
+  const icon = (found) => `<span class="doc-result-icon" aria-hidden="true">${found ? "❗" : "✅"}</span>`;
+  assert.equal(html.split(`<h4>${icon(true)}发现异常<small>3 项`).length - 1, 2);
+  assert.equal(html.split(`<h4>${icon(false)}未发现异常<small>3 项`).length - 1, 2);
+  // 横版布局：图在上、字段与结果排到下方，不再有图下的小字说明
+  assert.ok(!html.includes("<figcaption"));
+  assert.ok(docExampleCss.includes(".doc-example-panel{display:grid;grid-template-columns:minmax(0,1fr);"));
+  assert.ok(!docExampleCss.includes("figcaption"));
   assert.ok(html.includes("/public/image-examples/invoice/invoice-a.jpg"));
   assert.ok(html.includes("/public/image-examples/invoice/invoice-b.jpg"));
   assert.ok(html.includes('loading="lazy"'));

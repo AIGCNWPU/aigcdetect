@@ -24,3 +24,11 @@ T14 证据：[干净检出与双仓库 CI 验收](../../../docs/image-workstream
 - [x] T15 智能核验结论卡展示覆盖材料清单/信息不足项，单文件区空态指引跨文件结论，澄清“任务级一次复核”
 
 T15 证据：[智能核验结论卡覆盖范围修复](../../../docs/image-workstream/ai-highlight-coverage-20261201.md)。
+
+- [x] T16 界面对照修订：入口标题/上传入口/业务类型三项/核验模式改名去小字/隐藏原生“未选择文件”；核查结果 ✅/❗ 图例与绿/深红配色；核验内容卡片下缘对齐、空态右移；示例横版且去小字
+
+T16 证据：`tests/image-documents-ui.test.mjs`（图例与分组状态）、`tests/image-documents-example.test.mjs`（示例横版与图例）、`scripts/image-validation/check-documents-ux.mjs`（入口文案、模式按钮、原生文件框、卡片下缘对齐的浏览器断言）。
+
+- [x] T17 入口分组组件：口号横幅、面板标题栏、四个分组行（标签胶囊）；核验模式选项上下排列、文字两行；删除“真实材料核验案例”提示条
+
+T17 证据：`scripts/image-validation/check-documents-ux.mjs`（分组行数量为 4、开始按钮直属表单主体、提示条数量为 0、模式按钮文案）；1440 / 1280 / 900 / 390 四种宽度无横向溢出。

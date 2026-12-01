@@ -25,7 +25,20 @@ try {
   await route.fulfill({json:{data}});
  });
  await page.goto(base+'/#/image/documents');await page.locator('#doc-result-select').waitFor();
- assert.deepEqual(await page.locator('#doc-objective option').allTextContents(),['发票核验','证件核验','票据核验','其他核验']);
+ assert.deepEqual(await page.locator('#doc-objective option').allTextContents(),['发票核验','证件核验','其他核验']);
+ // 2026-12-01 入口文案：标题、上传入口、业务类型、两种核验模式（无小字）；上传框不显示原生的「未选择文件」。
+ const entry=await page.locator('.doc-workspace').innerText();
+ assert.ok(entry.includes('篡改无所遁形 · 疑点有据可查')&&entry.includes('材料上传入口')&&entry.includes('选择业务类型'));
+ assert.deepEqual(await page.locator('.doc-mode-btn').allTextContents(),['材料内容相互无关鉴伪和核验','材料内容相互有关鉴伪和核验']);
+ for(const text of ['材料核验工作台','未选择文件','No file chosen','关闭后仍解析材料并执行可用内容规则'])assert.ok(!entry.includes(text),text);
+ assert.ok(entry.includes('关闭后仍解析材料。'));
+ // 分组行结构完整：开始按钮与底部说明直属表单主体，不被包进某一分组行
+ assert.equal(await page.evaluate(()=>document.querySelector('#doc-start').parentElement.className),'doc-form-body');
+ assert.equal(await page.locator('.doc-row-field').count(),4);
+ assert.equal(await page.locator('.doc-panel-results .doc-notice').count(),0);
+ // 核验内容卡片同一行下缘对齐
+ const bottoms=await page.locator('[data-doc-section="local"] .doc-smart-finding .doc-evidence-item').first().evaluateAll(nodes=>nodes.slice(0,3).map(n=>Math.round(n.getBoundingClientRect().bottom)));
+ if(bottoms.length===3)assert.equal(new Set(bottoms).size,1,`evidence bottoms ${bottoms}`);
  for(const text of ['以上为材料建议','关闭中国票面格式规则','单材料独立核验 ·','任务级一次复核'])assert.ok(!(await page.locator('.doc-workspace').innerText()).includes(text));
  const preview=page.locator('.doc-visible-preview');
  for(const kind of ['tamper','blur'])await preview.locator(`[data-doc-layer-toggle="${kind}"]`).uncheck();
