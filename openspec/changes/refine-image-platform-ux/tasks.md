@@ -20,3 +20,7 @@
 - [x] T14 修复干净检出时 fflate 浏览器资源缺失，验证源码/构建访问并同步双仓库 CI
 
 T14 证据：[干净检出与双仓库 CI 验收](../../../docs/image-workstream/source-preview-fix-20261112.md#2026-11-20-干净检出与-ci-修复)。
+
+- [x] T15 智能核验结论卡展示覆盖材料清单/信息不足项，单文件区空态指引跨文件结论，澄清“任务级一次复核”
+
+T15 证据：[智能核验结论卡覆盖范围修复](../../../docs/image-workstream/ai-highlight-coverage-20261201.md)。
