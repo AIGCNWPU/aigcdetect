@@ -34,7 +34,7 @@ function scrollInside(container, target) {
   container.scrollTop += item.top - box.top - container.clientTop - inset;
 }
 
-export function createReviewWorkspace({ list, kind, paragraphChars = 700, onSelectChapter = () => {}, drafts, onDetect }) {
+export function createReviewWorkspace({ list, kind, paragraphChars = 700, onSelectChapter = () => {}, drafts, onDetect, canDetect = () => true }) {
   installReviewStyles();
   const workspace = element('section', 'text-review-workspace'); workspace.hidden = true;
   const source = element('section', 'text-review-source'), sourceHead = element('header');
@@ -219,8 +219,9 @@ export function createReviewWorkspace({ list, kind, paragraphChars = 700, onSele
     if (!drafts) return;
     edit.textContent = editing ? '查看标注' : '编辑正文';
     edit.disabled = drafts.busy() || !documents.some(doc => doc.content);
-    detect.disabled = drafts.busy() || !documents.length;
-    setCreditButtonContent(detect, drafts.busy() ? '正在检测…' : '开始检测', { showCost: !drafts.busy() });
+    const detecting = drafts.busy() || !canDetect();
+    detect.disabled = detecting || !documents.length;
+    setCreditButtonContent(detect, detecting ? '正在检测…' : '开始检测', { showCost: !detecting });
     revert.disabled = drafts.busy() || !drafts.changed();
     editActions.classList.toggle('is-editing-active', Boolean(editing || drafts.changed()));
     revert.title = '清除本次手动编辑和已接受的建议，恢复送检时的正文；可撤销上一步。';
@@ -242,7 +243,7 @@ export function createReviewWorkspace({ list, kind, paragraphChars = 700, onSele
   undo.addEventListener('click', () => { drafts.undo(); renderSource(); });
   revert.addEventListener('click', () => { drafts.revert(); renderSource(); });
   detect.addEventListener('click', async () => {
-    if (drafts.busy()) return;
+    if (drafts.busy() || !canDetect()) return;
     announcement.textContent = '';
     try { await onDetect?.(drafts.documents()); } catch (error) { announcement.textContent = error.message || '检测失败，编辑稿已保留。'; }
   });

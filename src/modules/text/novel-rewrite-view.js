@@ -69,19 +69,25 @@ export function createNovelRewriteController({container,chapters,getWorkTitle,ap
     if(changed)persist();
     renderHistory();
   }
-  async function captureDetection({workTitle,detectedChapters,result,reportMeta,isCurrent=()=>true}){
+  async function captureDetection({workTitle,detectedChapters,result,reportMeta,runId,isCurrent=()=>true}){
     const matchesMaterials=()=>isCurrent()&&getWorkTitle().trim()===workTitle&&detectedChapters.every(chapter=>chapters.some(live=>live.id===chapter.id&&live.title===chapter.title&&live.content===chapter.content&&live.version===chapter.version));
-    if(!result?.aiRisk||!matchesMaterials())return;
+    if(!result?.aiRisk||!matchesMaterials())return false;
     // 内容校验完成后再提交记录，避免异步期间删除的章节被重新写入。
     const previous=workByTitle(history,workTitle);
+    const existingRun=runId&&previous?.runs.find(run=>run.runId===runId);
+    if(existingRun){
+      // 水稿或重试回包只补充同一次检测，不替换生成建议时持有的作品对象。
+      existingRun.result=clone(result);existingRun.reportMeta=clone(reportMeta);
+      await persist();renderHistory();return true;
+    }
     const work=previous?clone(previous):{workId:globalThis.crypto?.randomUUID?.()||`work-${Date.now()}`,workTitle,chapters:[],runs:[],batches:[],updatedAt:null};
     const versionIds={};
     for(const chapter of detectedChapters){
       const {version}=await ensureVersion(work,chapter);
-      if(!matchesMaterials())return;
+      if(!matchesMaterials())return false;
       versionIds[chapter.id]=version.versionId;
     }
-    const run={runId:globalThis.crypto?.randomUUID?.()||`run-${Date.now()}`,versionIds,result:clone(result),reportMeta:clone(reportMeta),createdAt:new Date().toISOString()};
+    const run={runId:runId||globalThis.crypto?.randomUUID?.()||`run-${Date.now()}`,versionIds,result:clone(result),reportMeta:clone(reportMeta),createdAt:new Date().toISOString()};
     work.runs.push(run);work.updatedAt=run.createdAt;
     const index=history.works.findIndex(item=>item.workId===work.workId);
     if(index<0)history.works.push(work);else history.works[index]=work;
@@ -89,6 +95,7 @@ export function createNovelRewriteController({container,chapters,getWorkTitle,ap
     if(!panel.hasAttribute('data-merged'))panel.hidden=false;
     await persist();
     renderHistory();
+    return true;
   }
   async function generate(){if(!canUseSuggestions()){message('正文已修改或正在检测，请先完成本次检测后生成建议。','is-warning');return;}const workTitle=getWorkTitle().trim();if(!workTitle){message('请先填写作品名称。','is-warning');return;}const selected=chapters.filter(item=>item.selected),work=workByTitle(history,workTitle);if(!selected.length||!work){message('请先完成所选章节的AI检测。','is-warning');return;}const requestChapters=[];for(const chapter of selected){const saved=work.chapters.find(item=>item.chapterId===chapter.id),version=saved&&currentVersion(saved),run=version&&chapterRun(work,version.versionId);if(!version||version.versionNumber!==Number(chapter.version||1)||!run?.result?.aiRisk||await hashNovelContent(chapter.content||'')!==version.contentHash){message(`章节“${chapter.title}”正文或检测结果已变化，请先重新检测。`,'is-warning');return;}const scoped=selectNovelChapterResult(run.result.aiRisk,chapter.id,{allowSingleChapter:Object.keys(run.versionIds||{}).length===1});if(!scoped){message(`章节“${chapter.title}”没有独立检测结果，请重新检测。`,'is-warning');return;}const fragments=(scoped.fragments||[]).filter(item=>['ai','suspected-ai'].includes(item.label));if(!fragments.length)continue;requestChapters.push({localId:chapter.id,title:chapter.title,version:version.versionNumber,content:version.content,contentHash:version.contentHash,fragments:fragments.map(item=>({fragmentId:item.fragmentId,start:item.start,end:item.end,text:item.text,label:item.label}))});}if(!requestChapters.length){message('所选章节没有AI或疑似AI片段可改写。','is-warning');return;}const generation=++requestGeneration,button=container.querySelector('[data-rewrite-generate]');generating=true;button.disabled=true;activeBatch=null;sessions.clear();drafts.clearUndo();proposalFilter.value='all';renderProposals();message('正在生成小说化改写建议…');try{const response=await apiInvoke({action:'rewrite',work:{title:workTitle},chapters:requestChapters});if(generation!==requestGeneration)return;if(!canUseSuggestions())throw new Error('正文已修改，请重新检测后生成建议。');const parentByChapter=new Map(requestChapters.map(item=>{const saved=work.chapters.find(chapter=>chapter.chapterId===item.localId);return[item.localId,saved.versions.find(version=>version.versionNumber===item.version&&version.contentHash===item.contentHash)];}));if(requestChapters.some(item=>{const saved=work.chapters.find(chapter=>chapter.chapterId===item.localId);return saved.activeVersionId!==parentByChapter.get(item.localId)?.versionId;}))throw new Error('章节版本已经变化，请重新生成建议。');const proposals=response.proposals.map(item=>({...item,parentVersionId:parentByChapter.get(item.chapterId).versionId,decision:'pending',accepted:false}));const checked=[];for(const [chapterId] of new Map(requestChapters.map(item=>[item.localId,[]]))){const source=parentByChapter.get(chapterId).content;checked.push(...inspectRewriteProposals(source,proposals.filter(item=>item.chapterId===chapterId)));}activeBatch={batchId:globalThis.crypto?.randomUUID?.()||`batch-${Date.now()}`,workId:work.workId,proposals:checked,createdAt:new Date().toISOString(),notice:response.notice};work.batches.push(activeBatch);for(const [chapterId,parent] of parentByChapter)sessions.set(chapterId,createRewriteDraftSession(parent.content,checked.filter(item=>item.chapterId===chapterId),{maxLength:drafts?.maxLength}));await persist();renderProposals();message('建议已生成，请逐条核对。','is-success');}catch(error){if(generation===requestGeneration)message(error.message||'改写建议生成失败。','is-warning');}finally{if(generation===requestGeneration){generating=false;renderProposals();}}}
   function syncSessions(){
@@ -162,7 +169,7 @@ export function createNovelRewriteController({container,chapters,getWorkTitle,ap
     return created.map(({chapterId,version})=>({chapterId,content:version.content,versionNumber:version.versionNumber,versionId:version.versionId}));
   }
   function showSnapshot(run,chapterId){
-    if(!canOpenSnapshot()){message('当前有未检测的编辑稿，请先开始检测或恢复本次送检原文，再查看历史结果。','is-warning');return;}
+    if(!canOpenSnapshot()){message('当前正在检测或有未检测的编辑稿，请先完成检测或恢复本次送检原文，再查看历史结果。','is-warning');return;}
     requestGeneration++;generating=false;activeBatch=null;sessions.clear();renderProposals();
     const snapshot=clone(run);
     snapshot.selectedChapterId=chapterId;
