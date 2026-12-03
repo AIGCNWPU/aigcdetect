@@ -50,14 +50,14 @@ test('超长句优先按软标点切分且每段满足20到100字符要求',()=>
   assert.ok(hardSplit.every(item=>withoutPunctuation.slice(item.start,item.end)===item.text));
 });
 
-test('算法短句只与同段相邻句合并且单个片段最多两句',()=>{
+test('算法短句持续合并直到满足最低长度并保留原文覆盖',()=>{
   const content='太好了！这是一句长度足够用于算法评分并且应与前句合并的正文。\n另起一段。段内第二句用于合并。段内第三句不会被塞入同一片段。';
   const segments=createAiScoringSegments(content,{prefix:'merge'});
-  assert.deepEqual(segments.map(item=>item.sentenceIndexes),[[1,2],[3,4],[5]]);
+  assert.deepEqual(segments.map(item=>item.sentenceIndexes),[[1,2],[3,4,5]]);
   assert.equal(segments[0].merged,true);
   assert.equal(segments[0].sentenceCount,2);
   assert.ok(segments.every(item=>content.slice(item.start,item.end)===item.text));
-  assert.ok(segments.every(item=>item.sentenceIndexes.length<=2));
+  assert.ok(segments.every(item=>[...item.text.replace(/\s/gu,'')].length>=20));
   assert.notEqual(segments[0].paragraphIndex,segments[1].paragraphIndex);
 });
 
@@ -99,29 +99,29 @@ test('合并片段得分保留两句范围且不冒充单句结论',async()=>{
   assert.match(result.aiRisk.notice,/得分属于整体片段/);
 });
 
-test('两句合并后仍过短时保持无法评分且服务端拒绝跨多句段落合并',async()=>{
+test('整篇合并后仍过短时保持无法评分且服务端拒绝跳句合并',async()=>{
   const content='短句。再短句。';
   const aiSegments=createAiScoringSegments(content,{prefix:'news-s'});
   const egteClient={analyze:async({segments})=>segments.map(item=>({segmentId:item.segmentId,status:'too-short',reason:'少于20个字符',documentTokens:null,aiScore:null,predictedLabel:null}))};
   const result=await runTextScenario(newsScenario,{action:'analyze',material:{title:'仍然过短',content,aiSegments},checks:['ai-risk']},{egteClient});
   assert.equal(result.aiRisk.findings[0].labelZh,'无法评分');
-  assert.match(result.aiRisk.findings[0].reason,/相邻两句合并后仍少于20个字符/);
+  assert.match(result.aiRisk.findings[0].reason,/上下文合并后仍少于20个字符/);
 
   const paragraphs='第一段短句。\n第二段第一句内容足够长，但不能跨入这个含有多句的段落。第二段还有一句。';
   const source=splitAiSentences(paragraphs,{prefix:'raw'});
-  const crossParagraph=[{segmentId:'bad-1',sentenceIndex:1,sentenceIndexes:[1,2],sentenceCount:2,merged:true,paragraphIndex:1,start:source[0].start,end:source[1].end,text:paragraphs.slice(source[0].start,source[1].end)}];
-  await assert.rejects(()=>runTextScenario(novelScenario,{action:'analyze',work:{title:'跨段伪造'},chapters:[{localId:'bad-c1',title:'第一章',content:paragraphs,aiSegments:crossParagraph}],checks:['ai-risk']},{egteClient}),error=>error.code==='INVALID_AI_SEGMENTS'&&/单句短段/.test(error.message));
+  const crossParagraph=[{segmentId:'bad-1',sentenceIndex:1,sentenceIndexes:[1,3],sentenceCount:2,merged:true,paragraphIndex:1,start:source[0].start,end:source[2].end,text:paragraphs.slice(source[0].start,source[2].end)}];
+  await assert.rejects(()=>runTextScenario(novelScenario,{action:'analyze',work:{title:'跨段伪造'},chapters:[{localId:'bad-c1',title:'第一章',content:paragraphs,aiSegments:crossParagraph}],checks:['ai-risk']},{egteClient}),error=>error.code==='INVALID_AI_SEGMENTS'&&/连续排列/.test(error.message));
 });
 
 test('新闻句级AI检测校验原文位置并逐句返回真实算法结果',async()=>{
-  const content='这是一句长度足够且需要执行AI检测的新闻文本。短句。';
+  const content='这是一句长度足够且需要执行AI检测的新闻文本。这里补充了足够长度的文字，但算法仍可能因有效token数量不足而无法评分。';
   const aiSegments=splitAiSentences(content,{prefix:'news-s'});
   const egteClient={analyze:async({classifier,segments})=>{
     assert.equal(classifier,'cred');
     assert.equal(segments.length,2);
     return [
       {segmentId:segments[0].segmentId,status:'success',documentTokens:18,aiScore:0.81,predictedLabel:1},
-      {segmentId:segments[1].segmentId,status:'too-short',reason:'少于20个字符',documentTokens:null,aiScore:null,predictedLabel:null},
+      {segmentId:segments[1].segmentId,status:'too-short',reason:'有效token数量不足。',documentTokens:null,aiScore:null,predictedLabel:null},
     ];
   }};
   const result=await runTextScenario(newsScenario,{action:'analyze',material:{title:'句级测试',content,language:'zh',source:{completeness:'partial'},aiSegments},checks:['ai-risk']},{egteClient});

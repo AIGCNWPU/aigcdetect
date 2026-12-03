@@ -3,7 +3,7 @@ import { NotImplementedError } from '../../server/errors.js';
 import { createTextModelClient } from './model-client.js';
 import { createEgteClient } from './egte-client.js';
 import { aggregateAiFindings, classifyAiScore, contentCharacterCount, normalizeAiThresholds } from './ai-aggregation.js';
-import { createAiScoringSegments, splitAiSentences } from './ai-segmentation.js';
+import { AI_SEGMENT_MIN_CHARS, aiInputCharacterCount, createAiScoringSegments, mergeShortAiScoringSegments, splitAiSentences } from './ai-segmentation.js';
 import { sanitizeNewsNovelAiText } from './news-novel-ai-input.js';
 import { matchNovelPlatformUrl, normalizeNovelPlatform, novelPlatformPolicies } from './novel-platforms.js';
 import { TextAnalysisError } from './text-analysis-error.js';
@@ -228,17 +228,12 @@ function validateAiSegments(content, rawSegments, prefix, { mergeSingleSentenceP
     const text = typeof item?.text === 'string' ? item.text : '';
     const expectedSentences = sentenceIndexes.map(index => sourceSentences[index - 1]);
     analysisError(!ids.has(segmentId), 'INVALID_AI_SEGMENTS', '句级片段编号不能重复。', 422);
-    analysisError(sentenceIndexes.length >= 1 && sentenceIndexes.length <= 2, 'INVALID_AI_SEGMENTS', '每个评分片段只能包含一至两句。', 422);
+    analysisError(sentenceIndexes.length >= 1, 'INVALID_AI_SEGMENTS', '每个评分片段必须包含连续原句。', 422);
     analysisError(sentenceIndexes.every((index, position) => Number.isInteger(index) && index === previousSentenceIndex + position + 1), 'INVALID_AI_SEGMENTS', '句子编号必须按原文连续排列且不能遗漏。', 422);
     analysisError(sentenceIndex === sentenceIndexes[0], 'INVALID_AI_SEGMENTS', '片段首句编号与句子范围不一致。', 422);
     analysisError(expectedSentences.every(Boolean), 'INVALID_AI_SEGMENTS', '句子编号超出原文范围。', 422);
     const paragraphIndexes = [...new Set(expectedSentences.map(value => value.paragraphIndex))];
-    const crossesAdjacentParagraphs = paragraphIndexes.length === 2
-      && paragraphIndexes[1] === paragraphIndexes[0] + 1
-      && expectedSentences.length === 2
-      && sourceSentences.filter(value => paragraphIndexes.includes(value.paragraphIndex)).length === 2
-      && !/\S/u.test(content.slice(expectedSentences[0].end, expectedSentences[1].start));
-    analysisError(paragraphIndexes.length === 1 || (mergeSingleSentenceParagraphs && crossesAdjacentParagraphs), 'INVALID_AI_SEGMENTS', mergeSingleSentenceParagraphs ? '短句只能与同段相邻句或相邻的两个单句短段合并。' : '短句只能与同一段落内的相邻句合并。', 422);
+    analysisError(expectedSentences.every((sentence, index) => !index || !/\S/u.test(content.slice(expectedSentences[index - 1].end, sentence.start))), 'INVALID_AI_SEGMENTS', '合并片段不能跳过原文内容。', 422);
     analysisError(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start && end <= content.length, 'INVALID_AI_SEGMENTS', '句级片段位置超出原文范围。', 422);
     analysisError(start >= previousEnd, 'INVALID_AI_SEGMENTS', '句级片段必须按原文顺序且不能重叠。', 422);
     analysisError(start === expectedSentences[0].start && end === expectedSentences.at(-1).end, 'INVALID_AI_SEGMENTS', '句级片段位置与原文分句不一致。', 422);
@@ -253,31 +248,33 @@ function validateAiSegments(content, rawSegments, prefix, { mergeSingleSentenceP
 }
 
 async function analyzeAiSegments({ content, rawSegments, prefix, language, chapterId, chapter }, context) {
-  const segments = validateAiSegments(content, rawSegments, prefix, { mergeSingleSentenceParagraphs: Boolean(chapterId) });
+  const segments = mergeShortAiScoringSegments(content, validateAiSegments(content, rawSegments, prefix, { mergeSingleSentenceParagraphs: Boolean(chapterId) }));
   const classifier = classifierFor(language);
   const detector = context.egteClient || createEgteClient();
   const modelVersion = cleanString(detector.modelVersion, 160) || 'EGTE_CRED_RAID_20261023';
   const thresholds = normalizeAiThresholds(detector.thresholds);
-  const prepared = segments.map(segment => ({ segment, sanitization: sanitizeNewsNovelAiText(segment.text) }));
-  const scoreable = prepared.filter(item => !item.sanitization.changed || item.sanitization.sanitizedCharacters >= 20);
+  const prepared = segments.map(segment => {
+    const sanitization = sanitizeNewsNovelAiText(segment.text);
+    return { segment, sanitization, inputCharacterCount: aiInputCharacterCount(sanitization.text) };
+  });
+  // 每条实际送检副本都使用同一计数门槛，不依赖客户端协议或是否发生字符清洗。
+  const scoreable = prepared.filter(item => item.inputCharacterCount >= AI_SEGMENT_MIN_CHARS);
   const rawResults = scoreable.length
     ? await detector.analyze({ classifier, segments: scoreable.map(({ segment, sanitization }) => ({ segmentId: segment.segmentId, text: sanitization.text })) })
     : [];
   const byId = new Map((Array.isArray(rawResults) ? rawResults : []).map(item => [item?.segmentId, item]));
-  const sanitizationById = new Map(prepared.map(item => [item.segment.segmentId, item.sanitization]));
+  const preparedById = new Map(prepared.map(item => [item.segment.segmentId, item]));
   const findings = segments.map(segment => {
-    const sanitization = sanitizationById.get(segment.segmentId);
-    const result = byId.get(segment.segmentId) || (sanitization.changed && sanitization.sanitizedCharacters < 20 ? {
+    const { sanitization, inputCharacterCount } = preparedById.get(segment.segmentId);
+    const result = byId.get(segment.segmentId) || (inputCharacterCount < AI_SEGMENT_MIN_CHARS ? {
       status: 'too-short',
-      reason: sanitization.changed ? '移除异常或不可见字符后少于20个字符，无法可靠评分。' : '去除首尾空白后少于20个字符，无法可靠评分。',
+      reason: '本章或全文可用内容不足20个有效字符，无法评分。',
     } : {});
     const score = Number(result.aiScore);
     const label = Number(result.predictedLabel);
     const success = result.status === 'success' && Number.isFinite(score) && (label === 0 || label === 1);
-    const reason = !success && result.status === 'too-short' && sanitization.changed
-      ? cleanString(result.reason, 300) || '移除异常或不可见字符后少于20个字符，无法可靠评分。'
-      : !success && result.status === 'too-short' && segment.sentenceCount > 1
-      ? '相邻两句合并后仍少于20个字符，无法评分。'
+    const reason = !success && result.status === 'too-short' && inputCharacterCount < AI_SEGMENT_MIN_CHARS && segment.sentenceCount > 1
+      ? '上下文合并后仍少于20个字符，无法评分。'
       : cleanString(result.reason, 300) || '该片段未返回有效评分。';
     const aiScore = success ? Math.max(0, Math.min(1, score)) : null;
     const classified = classifyAiScore(aiScore, thresholds);
@@ -294,6 +291,7 @@ async function analyzeAiSegments({ content, rawSegments, prefix, language, chapt
       label: classified.label,
       labelZh: classified.labelZh,
       characterCount: contentCharacterCount(segment.text),
+      inputCharacterCount,
       ...(sanitization.changed ? { inputSanitization: {
         removedCharacters: sanitization.removedCharacters,
         originalCharacters: sanitization.originalCharacters,
@@ -327,7 +325,7 @@ function aiRiskResult(parts, { includeChapterResults = true } = {}) {
   const result = {
     status: partial ? 'partial' : 'completed',
     summary: `共 ${units}，成功评分 ${scored} 个${unscored ? `，无法评分 ${unscored} 个` : ''}；人工 ${labelCounts.human} 个、疑似AI ${labelCounts.suspectedAi} 个、AI ${labelCounts.ai} 个，${scored ? `全文判定为“${aggregation.distribution.composition}”` : '全文无法判定'}。`,
-    notice: `AI类得分是随机森林的未校准分数，不是确定概率，也不表示句中AI内容占比；两句或相邻单句短段合并时，得分属于整体片段，不能归因到其中某一句或某一段。${sanitized.length ? ` 检测前已对 ${sanitized.length} 个片段的算法输入副本进行异常字符清理或Unicode规范化${removedCharacters ? `，移除 ${removedCharacters} 个风险字符` : ''}；展示原文及位置未改变。` : ''}`,
+    notice: `AI类得分是随机森林的未校准分数，不是确定概率，也不表示句中AI内容占比；相邻句段合并时，得分属于整体片段，不能归因到其中某一句或某一段。${sanitized.length ? ` 检测前已对 ${sanitized.length} 个片段的算法输入副本进行异常字符清理或Unicode规范化${removedCharacters ? `，移除 ${removedCharacters} 个风险字符` : ''}；展示原文及位置未改变。` : ''}`,
     findings,
     ...aggregation,
   };

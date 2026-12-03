@@ -57,7 +57,7 @@ export function renderTextNovel(container){
     <section class="text-panel" role="tabpanel" data-panel="chapters">
       <div class="novel-layout"><form class="text-card text-chapter-form" novalidate><div class="text-card-title"><span>01</span><div><h3>章节材料</h3><p>粘贴正文或选择文档</p></div></div>
         <label class="text-field">作品名称 <span aria-hidden="true">*</span><input name="workTitle" maxlength="120" placeholder="填写作品名称"></label>
-        <label class="text-field novel-platform-select">发布平台<select name="platform" aria-label="发布平台">${NOVEL_PLATFORMS.map(platform=>`<option value="${platform.id}"${platform.id==='unknown'?' selected':''}>${platform.name}</option>`).join('')}</select></label><p class="text-help">章节链接会自动匹配平台，无法识别时选择未知平台。</p>
+        <details class="novel-platform-picker"><summary><span>发布平台</span><strong data-platform-current>未知平台</strong></summary><p>点击展开选择；填写章节链接时会自动匹配，无法识别时选择未知平台。</p><fieldset><legend class="sr-only">选择发布平台</legend><div>${NOVEL_PLATFORMS.map(platform=>`<label><input type="radio" name="platform" value="${platform.id}"${platform.id==='unknown'?' checked':''}><span>${platform.name}</span></label>`).join('')}</div></fieldset></details>
         <section class="novel-import-panel" aria-labelledby="novel-import-title"><div class="novel-import-heading"><div><strong id="novel-import-title">从章节网页导入</strong><p>仅获取公开可读的单章节正文页，不绕过登录、付费或验证限制。</p></div><span class="text-status is-idle" data-import-status>未提取</span></div>
           <div class="novel-import-row"><label class="text-field">章节链接<input name="importUrl" type="url" maxlength="2000" placeholder="https://example.com/chapter/1"></label><button type="button" class="text-secondary" data-import-fetch>提取正文</button></div>
           <p class="text-operation-message" data-import-message role="status"></p>
@@ -92,7 +92,9 @@ export function renderTextNovel(container){
   container.querySelector('.text-result-grid').hidden=true;
   const chapters=[];let editId=null,currentResult=null,currentReportMeta=null,nextId=1,importDraft=null,pendingSource=null,resultChapters=[],activeResultChapter='all',detectionGeneration=0,isDetecting=false;
   const selectTab=name=>{for(const button of container.querySelectorAll('[data-tab]'))button.setAttribute('aria-selected',String(button.dataset.tab===name));for(const panel of container.querySelectorAll('[data-panel]'))panel.hidden=panel.dataset.panel!==name;};
-  const setPlatform=value=>{form.elements.platform.value=normalizeNovelPlatform(value).id;};
+  const platformPicker=container.querySelector('.novel-platform-picker'),platformCurrent=container.querySelector('[data-platform-current]');
+  const setPlatform=value=>{const platform=normalizeNovelPlatform(value);form.elements.platform.value=platform.id;platformCurrent.textContent=platform.name;};
+  platformPicker.addEventListener('change',event=>{if(event.target.name!=='platform')return;setPlatform(event.target.value);platformPicker.open=false;});
   container.querySelector('.text-tabs').addEventListener('click',event=>{const button=event.target.closest('[data-tab]');if(button)selectTab(button.dataset.tab);});
   function resetImport({clearUrl=true}={}){importDraft=null;importPreview.hidden=true;form.elements.importWorkTitle.value='';form.elements.importTitle.value='';form.elements.importContent.value='';form.elements.confirmOverwrite.checked=false;container.querySelector('[data-import-overwrite]').hidden=true;importStatus.textContent='未提取';importStatus.className='text-status is-idle';importMessage.textContent='';if(clearUrl)form.elements.importUrl.value='';}
   form.elements.importUrl.addEventListener('input',()=>setPlatform(matchNovelPlatformUrl(form.elements.importUrl.value).id));

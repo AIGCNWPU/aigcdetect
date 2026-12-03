@@ -14,8 +14,8 @@ page.on('pageerror',error=>errors.push(error.message));page.on('console',message
 
 try{
   await page.goto(`${base}/#/text/novel`);await page.evaluate(()=>localStorage.clear());await page.reload();
-  assert.equal(await page.locator('[name="platform"] option[value="migu"]').count(),0);
-  assert.equal(await page.locator('[name="platform"] option').count(),8);
+  assert.equal(await page.locator('[name="platform"][value="migu"]').count(),0);
+  assert.equal(await page.locator('[name="platform"]').count(),8);
   await page.getByLabel('作品名称 *').fill('浏览器改写测试');
   await page.getByLabel('章节名称 *').fill('第一章 夜门');
   await page.getByLabel('章节正文').fill('她停在门边，非常认真地思考着接下来应该怎么办，仿佛每一个选择都需要反复衡量。\n“我知道该怎么做了。”她终于开口。');

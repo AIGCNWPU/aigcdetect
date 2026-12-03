@@ -1,0 +1,20 @@
+{
+  "name": "news-article-service",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "新闻与网文检测服务。同一套编排同时提供 HTTP API 和 MCP。",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/start.mjs",
+    "start:stdio": "node src/stdio.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.22.0",
+    "undici": "^7.16.0",
+    "zod": "^3.25.76"
+  }
+}

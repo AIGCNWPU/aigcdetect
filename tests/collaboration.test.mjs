@@ -54,7 +54,7 @@ test('新闻与小说检测结果使用全宽服务页签并包含AI聚合图表
   assert.match(renderer,/export function renderProofreadingStages/);
   assert.match(renderer,/export function renderNovelPlatformPolicies/);
   assert.match(news,/data-proof-stages/);
-  assert.match(novel,/<select name="platform" aria-label="发布平台">/);
+  assert.match(novel,/<details class="novel-platform-picker">/);
   assert.match(novel,/data-platform-policies-ai/);
   assert.match(novel,/data-platform-policies-quality/);
   assert.match(novel,/data-result-chapter-tabs/);
@@ -78,7 +78,7 @@ test('新闻与小说检测结果使用全宽服务页签并包含AI聚合图表
   assert.doesNotMatch(novel,/检测报告\.json/);
   assert.match(styles,/\.text-result-grid\{grid-template-columns:minmax\(0,1fr\)\}/);
   assert.match(styles,/\.proofreading-stages/);
-  assert.match(styles,/\.novel-platform-select select/);
+  assert.match(styles,/\.novel-platform-picker>summary/);
   assert.match(styles,/data-result-service-panel=quality[^}]+overflow-y:auto/);
   assert.match(styles,/\.proofreading-stages\{[^}]+overflow-y:auto/);
 

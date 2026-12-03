@@ -1,3 +1,5 @@
+import { sanitizeNewsNovelAiText } from './news-novel-ai-input.js';
+
 const SENTENCE_END = new Set(['。', '！', '？', '!', '?']);
 const CLOSING_MARKS = new Set(['”', '’', '」', '』', '】', '》', '）', ')', ']', '}', '"', "'"]);
 const SOFT_SPLIT_MARKS = new Set(['，', ',', '；', ';', '：', ':', '、']);
@@ -5,8 +7,8 @@ export const AI_SEGMENT_MIN_CHARS = 20;
 export const AI_SEGMENT_TARGET_CHARS = 30;
 export const AI_SENTENCE_MAX_CHARS = 100;
 
-function contentCharacterCount(value) {
-  return [...String(value || '').replace(/\s/gu, '')].length;
+export function aiInputCharacterCount(value) {
+  return [...sanitizeNewsNovelAiText(value).text.replace(/\s/gu, '')].length;
 }
 
 function trimRange(text, start, end) {
@@ -141,8 +143,8 @@ export function splitAiSentences(content, { prefix = 's', minChars = AI_SEGMENT_
 function createScoringSegment(content, sentences, prefix, offset) {
   const first = sentences[0];
   const last = sentences[sentences.length - 1];
-  const sentenceIndexes = sentences.map(item => item.sentenceIndex);
-  const paragraphIndexes = [...new Set(sentences.map(item => item.paragraphIndex))];
+  const sentenceIndexes = sentences.flatMap(item => item.sentenceIndexes || [item.sentenceIndex]);
+  const paragraphIndexes = [...new Set(sentences.flatMap(item => item.paragraphIndexes || [item.paragraphIndex]))];
   return {
     segmentId: `${prefix}-${String(offset + 1).padStart(5, '0')}`,
     sentenceIndex: first.sentenceIndex,
@@ -157,11 +159,41 @@ function createScoringSegment(content, sentences, prefix, offset) {
   };
 }
 
+// 输入已按原文顺序完整覆盖同一篇新闻或同一章。每次向相邻较短的一侧合并，
+// 长度相同优先前文；双向链表避免连续短对白或不可见字符造成反复移动数组。
+export function mergeShortAiScoringSegments(content, segments, { minChars = AI_SEGMENT_MIN_CHARS } = {}) {
+  if (!segments.length) return [];
+  const minimum = Number.isInteger(minChars) && minChars > 0 ? minChars : AI_SEGMENT_MIN_CHARS;
+  const nodes = segments.map((segment, index) => ({ first: index, last: index, chars: aiInputCharacterCount(segment.text), previous: null, next: null }));
+  nodes.forEach((node, index) => { node.previous = nodes[index - 1] || null; node.next = nodes[index + 1] || null; });
+  let head = nodes[0];
+  for (let node = head; node; node = node.next) {
+    while (node.chars < minimum && (node.previous || node.next)) {
+      const before = node.previous, after = node.next;
+      if (before && (!after || before.chars <= after.chars)) {
+        node.first = before.first; node.chars += before.chars; node.previous = before.previous;
+        if (node.previous) node.previous.next = node; else head = node;
+      } else {
+        node.last = after.last; node.chars += after.chars; node.next = after.next;
+        if (node.next) node.next.previous = node;
+      }
+      // 规范化可能改变连接边界的字符数，达到门槛时再以实际送检副本复核。
+      if (node.chars >= minimum) node.chars = aiInputCharacterCount(content.slice(segments[node.first].start, segments[node.last].end));
+    }
+  }
+  const output = [];
+  for (let node = head; node; node = node.next) {
+    const first = segments[node.first];
+    if (node.first === node.last) output.push(first);
+    else output.push({ ...createScoringSegment(content, segments.slice(node.first, node.last + 1), 'merged', output.length), segmentId: first.segmentId });
+  }
+  return output;
+}
+
 /**
- * 将不足30字符目标长度的短句优先与相邻句合并，单个评分片段最多两句且不超过maxChars。
- * 同段句子可直接合并；小说中相邻的单句短段也可成对合并，避免大量20至30字
- * 对话段落触发算法的短输入边界。跨段合并仅允许两个段落都各含一句。
- * 返回值仍保留每个原始句号，合并得分只属于整体片段。
+ * 不足20个有效字符的片段先反复向较短的相邻上下文合并，可跨句、段，不跨调用的章节。
+ * 长句仍按maxChars切分；为满足最低长度的上下文合并不受两句或maxChars限制。
+ * 其余20至29字单句沿用原有成对合并规则，保留连续UTF-16位置与全部原句编号。
  */
 export function createAiScoringSegments(content, {
   prefix = 's',
@@ -171,12 +203,14 @@ export function createAiScoringSegments(content, {
   mergeSingleSentenceParagraphs = false,
 } = {}) {
   const sentences = splitAiSentences(content, { prefix: `${prefix}-raw`, minChars, maxChars });
-  const safeTargetChars = Math.max(minChars, Math.min(Number.isInteger(targetChars) ? targetChars : AI_SEGMENT_TARGET_CHARS, maxChars));
+  const minimum = Number.isInteger(minChars) && minChars > 0 ? minChars : AI_SEGMENT_MIN_CHARS;
+  const safeTargetChars = Math.max(minimum, Math.min(Number.isInteger(targetChars) ? targetChars : AI_SEGMENT_TARGET_CHARS, maxChars));
   const paragraphCounts = sentences.reduce((counts, sentence) => counts.set(sentence.paragraphIndex, (counts.get(sentence.paragraphIndex) || 0) + 1), new Map());
+  const candidates = mergeShortAiScoringSegments(content, sentences, { minChars: minimum });
   const groups = [];
-  for (let index = 0; index < sentences.length;) {
-    const current = sentences[index];
-    const next = sentences[index + 1];
+  for (let index = 0; index < candidates.length;) {
+    const current = candidates[index];
+    const next = candidates[index + 1];
     const sameParagraph = next?.paragraphIndex === current.paragraphIndex;
     const adjacentSingleSentenceParagraphs = mergeSingleSentenceParagraphs
       && next
@@ -184,30 +218,15 @@ export function createAiScoringSegments(content, {
       && paragraphCounts.get(current.paragraphIndex) === 1
       && paragraphCounts.get(next.paragraphIndex) === 1
       && !/\S/u.test(content.slice(current.end, next.start));
-    const combinedCharacters = next ? contentCharacterCount(content.slice(current.start, next.end)) : Infinity;
-    if (contentCharacterCount(current.text) < safeTargetChars
+    const combinedCharacters = next ? aiInputCharacterCount(content.slice(current.start, next.end)) : Infinity;
+    if (!current.merged && next && !next.merged
+      && aiInputCharacterCount(current.text) >= minimum
+      && aiInputCharacterCount(current.text) < safeTargetChars
       && (sameParagraph || adjacentSingleSentenceParagraphs)
       && combinedCharacters <= maxChars) {
       groups.push([current, next]);
       index += 2;
       continue;
-    }
-    if (contentCharacterCount(current.text) < minChars) {
-      const previous = groups.at(-1);
-      const previousSentence = previous?.[0];
-      const canJoinPreviousParagraph = mergeSingleSentenceParagraphs
-        && previousSentence
-        && current.paragraphIndex === previousSentence.paragraphIndex + 1
-        && paragraphCounts.get(previousSentence.paragraphIndex) === 1
-        && paragraphCounts.get(current.paragraphIndex) === 1
-        && !/\S/u.test(content.slice(previousSentence.end, current.start));
-      if (previous?.length === 1
-        && (previousSentence.paragraphIndex === current.paragraphIndex || canJoinPreviousParagraph)
-        && contentCharacterCount(content.slice(previousSentence.start, current.end)) <= maxChars) {
-        previous.push(current);
-        index += 1;
-        continue;
-      }
     }
     groups.push([current]);
     index += 1;

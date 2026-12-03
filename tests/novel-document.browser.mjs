@@ -19,11 +19,16 @@ const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'msedg
 page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(10000);
 try{
   await page.goto(`http://127.0.0.1:${server.address().port}/#/text/novel`);
-  const select=page.getByLabel('发布平台',{exact:true}),file=page.locator('[name=document]'),body=page.getByLabel('章节正文',{exact:true});
-  assert.equal(await select.evaluate(node=>node.tagName),'SELECT');assert.equal(await select.locator('option').count(),8);
-  await select.selectOption('jjwxc');assert.equal(await select.inputValue(),'jjwxc');
-  await page.getByLabel('章节链接',{exact:true}).fill('https://read.zongheng.com/chapter/1419877/90785944.html');assert.equal(await select.inputValue(),'zongheng');
-  await page.getByLabel('章节链接',{exact:true}).fill('https://example.com/chapter/1');assert.equal(await select.inputValue(),'unknown');
+  const picker=page.locator('.novel-platform-picker'),summary=picker.locator('summary'),file=page.locator('[name=document]'),body=page.getByLabel('章节正文',{exact:true});
+  assert.equal(await picker.locator('[name=platform]').count(),8);
+  const closedArrow=await summary.evaluate(node=>getComputedStyle(node,'::after').transform);
+  await summary.click();assert.equal(await picker.getAttribute('open'),'');
+  assert.equal(await summary.evaluate(node=>getComputedStyle(node,'::after').transform),closedArrow);
+  await mkdir('output/text-editor',{recursive:true});await picker.screenshot({path:'output/text-editor/platform-decorated-desktop.png'});
+  await picker.getByText('晋江文学城',{exact:true}).click();assert.equal(await picker.getAttribute('open'),null);
+  assert.equal(await picker.locator('[data-platform-current]').innerText(),'晋江文学城');
+  await page.getByLabel('章节链接',{exact:true}).fill('https://read.zongheng.com/chapter/1419877/90785944.html');assert.equal(await picker.locator('[name=platform]:checked').inputValue(),'zongheng');
+  await page.getByLabel('章节链接',{exact:true}).fill('https://example.com/chapter/1');assert.equal(await picker.locator('[name=platform]:checked').inputValue(),'unknown');
   await page.getByLabel('作品名称 *',{exact:true}).fill('文档导入验收');
   await page.getByRole('button',{name:/选择章节文档/}).scrollIntoViewIfNeeded();const scrollBefore=await page.evaluate(()=>scrollY);
   const chooser=page.waitForEvent('filechooser');await page.getByRole('button',{name:/选择章节文档/}).click();await(await chooser).setFiles([]);
@@ -49,6 +54,7 @@ try{
   await page.locator('[data-result-status]').filter({hasText:'已完成'}).waitFor();
   await page.getByRole('tab',{name:'作品与章节',exact:true}).click();await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
-  await mkdir('output/text-editor',{recursive:true});await page.locator('.novel-platform-select').screenshot({path:'output/text-editor/platform-native.png'});
-  assert.deepEqual(errors,[]);console.log('Novel document passed: native platform, cancel without jump, TXT/DOCX preview, overwrite protection, invalid files and real text payload');
+  await summary.click();assert.equal(await summary.evaluate(node=>getComputedStyle(node,'::after').transform),closedArrow);
+  await picker.screenshot({path:'output/text-editor/platform-decorated-mobile.png'});
+  assert.deepEqual(errors,[]);console.log('Novel document passed: decorated platform, fixed arrow, cancel without jump, TXT/DOCX preview, overwrite protection, invalid files and real text payload');
 }catch(error){console.error({errors,body:(await page.locator('body').innerText()).slice(-1500)});throw error;}finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
