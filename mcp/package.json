@@ -1,16 +1,18 @@
 {
-  "name": "aigcdetect-text-mcp",
+  "name": "news-article-service",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "新闻与网文检测 MCP。本地 stdio 与服务商 HTTP 共用同一套工具。",
+  "description": "新闻与网文检测服务。同一套编排同时提供 HTTP API 和 MCP。",
   "engines": {
     "node": ">=20.18.1"
   },
   "scripts": {
-    "start": "node src/stdio.mjs",
-    "start:provider": "node src/http.mjs",
-    "test": "node --test test/*.test.mjs"
+    "start": "node src/start.mjs",
+    "start:stdio": "node src/stdio.mjs",
+    "test": "node --test test/*.test.mjs",
+    "start:provider": "node src/start.mjs",
+    "start:http": "node src/http.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.22.0",

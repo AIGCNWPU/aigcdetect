@@ -13,7 +13,7 @@
     "start:text-import-parser": "node services/text-import-parser/server.mjs",
     "start:text-browser-renderer": "node services/text-browser-renderer/server.mjs",
     "start:mcp": "node mcp/src/stdio.mjs",
-    "start:mcp:provider": "node mcp/src/http.mjs",
+    "start:mcp:provider": "node mcp/src/start.mjs",
     "test:mcp": "npm --prefix mcp test",
     "sync:mcp:core": "node scripts/sync-text-mcp.mjs",
     "check:mcp:core": "node scripts/sync-text-mcp.mjs --check",

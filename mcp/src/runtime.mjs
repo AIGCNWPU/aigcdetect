@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { lanesFor } from './lanes.mjs';
 import { createEgteClient } from './core/egte-client.js';
 import { createTextModelClient } from './core/model-client.js';
 import { importNewsArticle } from './core/news-import.js';
 import { importNovelChapter } from './core/novel-import.js';
 import { runTextScenario } from './core/service.js';
-import { createLimiters } from './limit.mjs';
+import { createLimiters, runWithLanes } from './limit.mjs';
 import { createOutboundFetch, proxyUrlFromEnv } from './outbound.mjs';
 import { createProxiedPageRequest } from './public-request.mjs';
 
@@ -61,24 +62,20 @@ export function createRuntime(options = {}) {
   const importNovel = options.importNovel || (url => importNovelChapter(url, importOptions));
   const logger = options.logger || console;
 
-  function analyze(scenario, payload, lane) {
-    return limiters[lane](() => runTextScenario(scenario, payload, {
-      requestId: randomUUID(),
-      egteClient,
-      modelClient,
-      logger,
-    }));
-  }
-
   return {
     env,
     fetchImpl,
     egteClient,
     modelClient,
     limiters,
-    analyze,
+    analyze(scenario, payload, requestId = randomUUID()) { return runWithLanes(limiters, lanesFor(`/api/v1/text/${scenario.id}`, payload), () => runTextScenario(scenario, payload, { requestId, egteClient, modelClient, logger })); },
     importNews(url) { return limiters.import(() => importNews(url)); },
     importNovel(url) { return limiters.import(() => importNovel(url)); },
+    analyzeDirect(scenario, payload, requestId = randomUUID()) {
+      return runTextScenario(scenario, payload, { requestId, egteClient, modelClient, logger });
+    },
+    importNewsDirect(url) { return importNews(url); },
+    importNovelDirect(url) { return importNovel(url); },
     async status() {
       const modelConfigured = Boolean(modelClient.configured);
       let egteReachable = false;

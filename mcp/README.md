@@ -1,98 +1,72 @@
-# 新闻与网文检测 MCP
+# 新闻与网文检测服务
 
-这个目录把新闻稿检测和网文检测封装成独立的 MCP 服务。学术论文、图片、视频和音频不在这里。目录可以单独拿走安装和部署，不依赖仓库里的页面代码。
+这个目录同时提供新闻、网文的 HTTP 接口和 MCP，可以单独拿走部署。它不包含页面，也不调用仓库里的原有网关。句级检测、审校、重复水稿和改写共用同一份编排和同一组队列。
 
-句级 AI 检测继续使用现有 EGTE 服务。新闻三审三校、网文重复与水稿、改写建议继续使用现有 DeepSeek。服务自己完成切句、审校编排和网页导入，不调用页面网关的 `/api/v1/text/news` 或 `/api/v1/text/novel`。
+句级检测继续请求现有 EGTE 的 `POST /api/v1/infer/batch`。三审三校、重复与水稿、改写继续请求现有 DeepSeek。EGTE 端口只供本服务内部调用。
 
-本地版和服务商版使用同一组工具。差别只在入口、鉴权和并发。
+送检前按清洗后的 Unicode 文字和数字计数。每个实际送检片段至少 50 个有效字；不足时持续合并同篇/同章的相邻较短上下文，等长优先前文，可以跨段但不能跨章。标点、符号、空白和 emoji 不计入这 50 字。正常长句最多按 100 字切分，补足 50 字的合并不受两句或 100 字限制。调用方传入的短片段也会再次补齐。整篇或整章仍不足 50 字时不调用 EGTE，保留无法评分状态。`inputCharacterCount` 为实际送检有效字数，`characterCount` 仍用于原有长度加权；得分属于合并片段。
 
-本次整合的改动与后续交接见 [整合改进说明](HANDOFF.md)。要求 Node.js >=20.18.1，推荐22。
+## 两套入口
 
-## 本地版
+HTTP 适合放到服务器上。`node src/start.mjs` 先启动内部服务，再启动对外代理。内部服务默认监听 `127.0.0.1:8088`，代理默认监听 `127.0.0.1:8080`。调用方访问代理，并在 `Authorization: Bearer` 中携带 `SERVICE_AUTH_TOKEN`。旧的 `API_AUTH_TOKEN` 和 `MCP_AUTH_TOKEN` 仍然有效。
 
-适合当前机器上的 MCP 客户端。使用标准输入输出，不需要令牌。EGTE、DeepSeek 和网页导入默认各同时处理 1 个请求，队列里最多再等 1 个；再多的请求会返回繁忙。
+代理只放行这些路径。前 8 个与 MCP 工具一一对应：
 
-源码启动：
+- `GET /api/v1/text/status`：查看 EGTE、DeepSeek 和可选导入服务是否可用。对应 `text_service_status`。
+- `POST /api/v1/text/news/import`：提取公开新闻正文，不检测。对应 `news_import_article`。
+- `POST /api/v1/text/news/ai-risk`：新闻句级 AI 检测。对应 `news_detect_ai`。
+- `POST /api/v1/text/news/proofreading`：新闻三审三校。对应 `news_proofread`。
+- `POST /api/v1/text/novel/import`：提取公开章节正文，一次一章，不检测。对应 `novel_import_chapter`。
+- `POST /api/v1/text/novel/ai-risk`：网文句级 AI 检测，并在各章结果中返回内容哈希。对应 `novel_detect_ai`。
+- `POST /api/v1/text/novel/quality`：重复叙述和水稿检查。`checks` 可只选 `repetition` 或 `padding`，省略时两项都做。对应 `novel_detect_quality`。
+- `POST /api/v1/text/novel/rewrite`：只返回改写建议。对应 `novel_suggest_rewrites`。
+- `POST /api/v1/text/news`：新闻综合入口。`checks` 可选 `ai-risk` 与 `proofreading`，一次请求可以同时做。
+- `POST /api/v1/text/novel`：网文综合入口。`checks` 可选 `ai-risk`、`repetition`、`padding`。`action` 为 `rewrite` 时只返回改写建议。
+- `POST /mcp`：同一套能力的 8 个 MCP 工具。
+
+本地 MCP 客户端使用标准输入输出，不需要令牌：
 
 ```sh
-cd mcp
-npm ci
 node src/stdio.mjs
 ```
 
-配置放在 `mcp/.env`，字段见 `.env.example`。
+标准输入输出只传递 MCP 消息。
 
-首次先把 `.env.example` 复制为 `.env`，填写自己的服务配置。AI客户端直接运行上述Node入口；单独在终端运行时会等待标准输入，这是正常行为。stdio客户端使用 `node` 命令，避免npm启动提示文字进入协议输出。
+## 队列与部署
 
-在 `mcp` 目录构建并启动镜像：
+EGTE、DeepSeek 和网页导入各有一条有界队列。默认同时处理数和排队长度分别是 2/8、4/16、4/16。队列满时返回繁忙。一次请求如果同时做句级检测和模型任务，会按这个顺序占用对应队列。每个进程只计算自己的额度。
 
-```sh
-docker build --target local -t aigcdetect-text-mcp:local .
-docker run -i --rm --network host --env-file .env aigcdetect-text-mcp:local
-```
+标准输入输出入口默认使用本地 profile，每条队列为 1/1、排队等待 2 秒；HTTP 默认等待 30 秒。显式 SERVICE/API/MCP 队列配置优先生效，旧 `MCP_HOST`、`MCP_PORT` 可继续指定对外代理地址。
 
-`--network host` 让容器访问本机的 EGTE。镜像只包含这个目录。
+导入请求最大 16 KB，检测请求最大 4 MB，代理层最大 8 MB。HTTP 和代理超时为 30 分钟。服务不保存稿件和版本。
 
-## 服务商版
-
-适合对外提供同一组工具。进程使用 HTTP，启动时必须设置 `MCP_AUTH_TOKEN`，调用方在 `Authorization: Bearer` 中携带。默认监听本机地址。
-
-对外只加一层 nginx。它负责 TLS、请求体大小和把请求分到一个或多个进程。示例在 `deploy/nginx.conf`。鉴权和排队仍在 MCP 进程内，不再单独加队列服务。
-
-访问 DeepSeek 和公开网页时可以设置 `HTTPS_PROXY`。本机或内网的 EGTE、静态解析和浏览器渲染默认不走这个代理。
-
-EGTE、DeepSeek 和网页导入分成三个有界队列，并发和队列长度由环境变量设置。队列满时返回繁忙。每个进程只计算自己的额度。
-
-源码启动：
+配置见 `.env.example`。正式环境把 `deploy/nginx.conf` 放在代理之前，由它提供 HTTPS、请求体限制和连接数限制。
 
 ```sh
-cd mcp
+cd news-article-service
 npm ci
-node src/http.mjs
+node src/start.mjs
 ```
 
-配置见 `.env.provider.example`。
-
-例如把模板复制为 `.env.provider`，填写 `MCP_AUTH_TOKEN` 和模型Key后，在Linux的 `mcp/` 目录运行：
+镜像只包含这个目录，默认启动 HTTP 入口并只暴露 8080：
 
 ```sh
-MCP_ENV_FILE=./.env.provider node src/http.mjs
+docker build -t news-article-service .
+docker run --rm -p 127.0.0.1:8080:8080 --env-file .env news-article-service
 ```
 
-MCP地址默认为 `http://127.0.0.1:8080/mcp`；`MCP_PORT` 可改端口，访问时需带 `Authorization: Bearer <令牌>`。
-
-在 `mcp` 目录构建并启动镜像：
+同一镜像也可以改命令，在本机以标准输入输出运行 MCP，并用宿主机网络访问 EGTE：
 
 ```sh
-docker build --target provider -t aigcdetect-text-mcp:provider .
-docker run --rm -p 127.0.0.1:8080:8080 --env-file .env.provider aigcdetect-text-mcp:provider
+docker run -i --rm --network host --env-file .env --entrypoint node news-article-service src/stdio.mjs
 ```
 
-## 工具
+## 兼容性与结果
 
-八个工具两边都有。调用方提交标题和正文即可，服务内部完成句级切分。AI 类得分是未校准得分，不是概率。
+MCP 协议服务名继续为 `aigcdetect-text`，八个工具名不变。`src/mcp/` 为工具、协议和结果的共同实现，原 `src/tools.mjs`、`src/mcp-app.mjs`、`src/present.mjs` 保留转出兼容。HTTP 使用无会话 JSON 响应，`GET /mcp` 返回 405，不提供持久事件流。
 
-- `text_service_status`：查看 EGTE、文本模型，以及可选的静态解析和浏览器渲染是否可用。不返回密钥和地址。
-- `news_import_article`：从公开新闻页提取标题和正文。不绕过登录、付费或验证码，也不自动开始检测。
-- `news_detect_ai`：新闻句级 AI 检测。默认返回全文判断和 AI、疑似 AI 片段。
-- `news_proofread`：新闻初审、复审、终审和一校、二校、三校。返回能对上原文的问题和修改建议。
-- `novel_import_chapter`：从公开章节页提取作品名、章节标题和正文。一次一章。
-- `novel_detect_ai`：一章或多章的句级 AI 检测。跨章信息只来自同一次提交的章节。结果按章带有内容哈希，改写时原样传回。
-- `novel_detect_quality`：重复叙述和水稿。默认两项都做。只提交一章时不会表示已经做过跨章比较。
-- `novel_suggest_rewrites`：按上一次 AI 检测中的 AI 或疑似 AI 片段给出替换建议。正文已变化时拒绝生成。只返回建议，不改原文，也不保存版本。
+小说改写必须传回检测结果的 `contentHash`；缺失或正文变化即拒绝。REST 改写支持 `source: "quality"`，与网页共用水稿证据校验、局部替换及明确冗余删除规则。MCP `novel_suggest_rewrites` 当前仍接收 AI 风险片段；水稿优化生成使用 REST 入口。服务仅生成建议，不保存章节版本或覆盖正文；接受、隐藏、恢复等状态由网页维护。
 
-新闻正文上限 5 万字。小说单章上限 10 万字，一次最多 20 章，合计不超过 30 万字。
+`detail: "full"` 保留句级/段落得分与原文位置、模型版本、阈值和输入有效字数；新闻审校保留六阶段检查内容与问题。健康探测要求成功 HTTP 响应，健康接口还须就绪；模型探测携带鉴权访问 `/models`，401/404 不算可用。该探测不能代替一次真实模型生成验证。
 
-静态 HTML 解析和浏览器渲染仍是可选的外部服务，只在常规网页提取失败时使用。未启用时，导入按原有失败结果返回，不编造正文。
-
-## 最新检测规则与测试
-
-每个送检片段至少50个有效字符。不足时持续合并相邻较短上下文，等长优先前文，合并后仍不足则继续。字数只计清洗后的Unicode文字与数字，不计标点、符号、空白和emoji；跨段可合并，跨章不合并。整篇/整章依然不足50字时不调用算法，保留无法评分。原文位置与原始加权统计保持不变。
-
-`detail: "compact"` 默认只返回概览及风险片段，保留片段的模型版本和阈值。`detail: "full"` 还返回全部片段、`inputCharacterCount` 和段落得分。改写必须原样传回前次检测返回的章节哈希；不支持省略哈希后用修改稿重新计算来绕过检查。
-
-```sh
-npm test
-```
-
-目前17项测试通过，包含真实stdio进程、HTTP MCP客户端握手与工具调用；模型与网页上游使用模拟服务。未测试真实EGTE/DeepSeek、Docker镜像与生产压力。
+第三方编辑规则的 MIT 许可、固定来源及完整声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 和 `third_party/`。这些文件随源码包和 Docker 镜像分发，不需要在功能页显示。

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ALLOWED_KEY = /^(?:TEXT_MODEL|TEXT_IMPORT|EGTE|MCP)_[A-Z0-9_]+$/u;
+const ALLOWED_KEY = /^(?:TEXT_MODEL|TEXT_IMPORT|EGTE|SERVICE|API|MCP)_[A-Z0-9_]+$/u;
 const PROXY_KEYS = new Set(['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy']);
 
 function decodeValue(raw) {
@@ -39,7 +39,7 @@ export function applyEnvText(text, target = process.env) {
   return applied;
 }
 
-export function loadEnvFile(file = process.env.MCP_ENV_FILE || path.join(packageRoot, '.env'), target = process.env) {
+export function loadEnvFile(file = process.env.SERVICE_ENV_FILE || process.env.API_ENV_FILE || process.env.MCP_ENV_FILE || path.join(packageRoot, '.env'), target = process.env) {
   try {
     return applyEnvText(readFileSync(file, 'utf8'), target);
   } catch (error) {
@@ -48,16 +48,31 @@ export function loadEnvFile(file = process.env.MCP_ENV_FILE || path.join(package
   }
 }
 
-export function packageRootDir() {
-  return packageRoot;
+export function integerEnv(env, keys, fallback, { min = 0, max = 10_000 } = {}) {
+  const names = Array.isArray(keys) ? keys : [keys];
+  for (const key of names) {
+    if (env[key] === undefined || env[key] === '') continue;
+    const value = Number(env[key]);
+    if (!Number.isInteger(value) || value < min || value > max) return fallback;
+    return value;
+  }
+  return fallback;
 }
 
-export function integerEnv(env, key, fallback, { min = 0, max = 10_000 } = {}) {
-  const value = Number(env[key]);
-  if (!Number.isInteger(value) || value < min || value > max) return fallback;
-  return value;
+export function textEnv(env, keys) {
+  for (const key of keys) {
+    const value = env[key]?.trim();
+    if (value) return value;
+  }
+  return '';
 }
 
-export function profileOf(env) {
-  return env.MCP_PROFILE === 'provider' ? 'provider' : 'local';
+export function requiredToken(env = process.env) {
+  const token = textEnv(env, ['SERVICE_AUTH_TOKEN', 'API_AUTH_TOKEN', 'MCP_AUTH_TOKEN']);
+  if (!token) throw new Error('服务入口需要环境变量 SERVICE_AUTH_TOKEN。');
+  return token;
 }
+
+// Kept for existing integrations that import the former stdio helpers.
+export function packageRootDir() { return packageRoot; }
+export function profileOf(env) { return env.MCP_PROFILE === 'provider' ? 'provider' : 'local'; }

@@ -1,5 +1,5 @@
 import { TextAnalysisError } from './core/text-analysis-error.js';
-import { integerEnv, profileOf } from './env.mjs';
+import { integerEnv } from './env.mjs';
 
 function busy() {
   return new TextAnalysisError('BUSY', '当前请求较多，请稍后重试。', 429);
@@ -47,17 +47,17 @@ export function createLimiter({ concurrency, queueLength, waitMs }) {
 }
 
 export function limiterSettings(env = process.env) {
-  const provider = profileOf(env) === 'provider';
-  const waitMs = integerEnv(env, 'MCP_QUEUE_WAIT_MS', provider ? 30_000 : 2_000, { min: 1, max: 600_000 });
-  const lane = (concurrencyKey, queueKey, concurrencyDefault, queueDefault) => ({
-    concurrency: integerEnv(env, concurrencyKey, concurrencyDefault, { min: 1, max: 256 }),
-    queueLength: integerEnv(env, queueKey, queueDefault, { min: 0, max: 10_000 }),
+  const local = env.MCP_PROFILE === 'local';
+  const waitMs = integerEnv(env, ['SERVICE_QUEUE_WAIT_MS', 'API_QUEUE_WAIT_MS', 'MCP_QUEUE_WAIT_MS'], local ? 2_000 : 30_000, { min: 1, max: 600_000 });
+  const lane = (name, concurrencyDefault, queueDefault) => ({
+    concurrency: integerEnv(env, [`SERVICE_${name}_CONCURRENCY`, `API_${name}_CONCURRENCY`, `MCP_${name}_CONCURRENCY`], concurrencyDefault, { min: 1, max: 256 }),
+    queueLength: integerEnv(env, [`SERVICE_${name}_QUEUE`, `API_${name}_QUEUE`, `MCP_${name}_QUEUE`], queueDefault, { min: 0, max: 10_000 }),
     waitMs,
   });
   return {
-    egte: lane('MCP_EGTE_CONCURRENCY', 'MCP_EGTE_QUEUE', provider ? 2 : 1, provider ? 8 : 1),
-    model: lane('MCP_MODEL_CONCURRENCY', 'MCP_MODEL_QUEUE', provider ? 4 : 1, provider ? 16 : 1),
-    import: lane('MCP_IMPORT_CONCURRENCY', 'MCP_IMPORT_QUEUE', provider ? 4 : 1, provider ? 16 : 1),
+    egte: lane('EGTE', local ? 1 : 2, local ? 1 : 8),
+    model: lane('MODEL', local ? 1 : 4, local ? 1 : 16),
+    import: lane('IMPORT', local ? 1 : 4, local ? 1 : 16),
   };
 }
 
@@ -69,4 +69,12 @@ export function createLimiters(env = process.env) {
     model: createLimiter(settings.model),
     import: createLimiter(settings.import),
   };
+}
+
+const LANE_ORDER = ['egte', 'model', 'import'];
+
+export function runWithLanes(limiters, lanes, task) {
+  const selected = LANE_ORDER.filter(name => lanes.includes(name));
+  const invoke = index => (index >= selected.length ? task() : limiters[selected[index]](() => invoke(index + 1)));
+  return invoke(0);
 }
