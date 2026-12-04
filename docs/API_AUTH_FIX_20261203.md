@@ -27,4 +27,6 @@
 
 Codex 当前 SSH/stdio MCP 工具调用仍报 `Transport closed`；一次独立 SSH/stdio SDK 连接也在协议握手前关闭。HTTP MCP 已完成真实检测，因此该现象与上述已修复的模型 401 分别记录。本次没有修改 Codex 的 MCP 配置或宣称 SSH/stdio 连接已经恢复。
 
+后续连接排查：Windows OpenSSH 在过滤后的客户端环境中缺少 `ProgramData` 时退出 255；只补该变量后，独立 SDK 握手和八工具列表均成功。已备份并仅修改本机 Codex 的对应 MCP 环境配置；该私有配置不入 Git。界面操作被 Esc 停止，尚未完成 Codex 当前会话的重连验证，因此不把 SDK 成功表述为应用会话已恢复。
+
 本机忽略目录 `output/api-auth-20261203/` 保存脱敏诊断与验收结果。`verification.json` 为最终 REST/HTTP MCP 业务验收，`diagnostic.json` 为新旧 Key 的对照结果；较早失败的重启检查保留供排查，不作为成功证据。
