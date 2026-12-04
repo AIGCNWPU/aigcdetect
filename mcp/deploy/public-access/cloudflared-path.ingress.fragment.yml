@@ -1,0 +1,7 @@
+# REVIEW FRAGMENT ONLY: merge into the administrator's existing ingress list.
+# Insert BEFORE the existing aigcdetect.online catch-all; preserve all other rules.
+# Do not replace tunnel IDs, credentials or the final fallback with this fragment.
+- hostname: aigcdetect.online
+  path: ^/text-service(/.*)?$
+  # cloudflared preserves the prefix; the loopback Nginx removes it.
+  service: http://127.0.0.1:18080

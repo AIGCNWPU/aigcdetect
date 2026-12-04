@@ -1,0 +1,5 @@
+# ALTERNATIVE REVIEW FRAGMENT: choose this OR the main-domain path scheme.
+# Requires the domain administrator to provision the hostname and stable tunnel route.
+# Preserve the existing website's DNS and ingress rules.
+- hostname: text-api.aigcdetect.online
+  service: http://127.0.0.1:8080

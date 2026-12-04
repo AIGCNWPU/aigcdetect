@@ -1,0 +1,21 @@
+# REVIEW TEMPLATE ONLY. Replace both placeholders before any unit validation/install.
+# User unit: requires an administrator-approved persistence/linger arrangement.
+[Unit]
+Description=News and novel REST API and HTTP MCP
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@SERVICE_DIR@
+EnvironmentFile=@SERVICE_DIR@/.env
+# CLI env assignments take precedence over EnvironmentFile and the app's dotenv loader.
+# EGTE and model settings remain in the existing private environment file.
+ExecStart=/usr/bin/env MCP_PROFILE=provider SERVICE_HOST=127.0.0.1 SERVICE_PORT=8088 SERVICE_PROXY_HOST=127.0.0.1 SERVICE_PROXY_PORT=8080 @NODE_BIN@ src/start.mjs
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=1810s
+KillMode=control-group
+UMask=0077
+
+[Install]
+WantedBy=default.target
