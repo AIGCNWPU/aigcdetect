@@ -2,6 +2,8 @@
 
 2026-12-05 新增第九个工具 `novel_suggest_quality_rewrites`，沿用网页水稿优化逻辑。`novel_detect_quality` 现在附带每章哈希和可直接交给优化工具的证据片段；只需质量结果，不等待 AI 检测。原八工具与 REST 路径保持兼容。调用与共享服务接入说明见 [QUALITY_REWRITES.md](QUALITY_REWRITES.md)；以下保留此前同步记录。
 
+2026-12-05 已按用户要求接入原八工具服务，保留原地址和鉴权；用户自己的百炼 MCP 实测发现九工具，质量检测和新增优化真实调用均成功。部署源码为 `293eba2`，详见 [共享接入记录](../docs/QUALITY_MCP_DEPLOYMENT_20261205.md)。
+
 本轮把提供的包放入根目录 `mcp/`，保留独立运行、同一组八个工具、stdio与带Bearer鉴权的HTTP `/mcp`入口。业务范围只有新闻和网文。
 
 这版主要改进：
