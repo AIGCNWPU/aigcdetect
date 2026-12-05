@@ -10,26 +10,93 @@ function chapterRun(work,versionId){return [...(work.runs||[])].reverse().find(r
 function workByTitle(history,title){return history.works.find(item=>item.workTitle===title)||null;}
 
 export function renderNovelActionMenu(label,actions,key){
-  return `<details class="novel-action-menu" data-novel-menu-key="${escapeHtml(key)}"><summary>${escapeHtml(label)}</summary><div class="novel-action-menu-items">${actions}</div></details>`;
+  return `<details class="novel-action-menu" data-novel-menu-key="${escapeHtml(key)}"><summary>${escapeHtml(label)}</summary><div class="novel-action-menu-items" popover="manual">${actions}</div></details>`;
 }
 
 export function installNovelActionMenus(container){
-  container.addEventListener('click',event=>{
-    for(const menu of container.querySelectorAll('.novel-action-menu[open]')){
-      if(!menu.contains(event.target))menu.open=false;
-    }
-    const action=event.target.closest('.novel-action-menu button');
-    if(!action||action.disabled)return;
-    const menu=action.closest('details');
+  const lifetime=new AbortController();
+  let active=null;
+  function close({focus=false}={}){
+    if(!active)return;
+    const {menu,summary,items,listeners,observer}=active;active=null;
+    listeners.abort();observer.disconnect();
+    if(items.matches(':popover-open'))items.hidePopover();
     menu.open=false;
-    // Close before the action runs; locating a suggestion can then focus its text.
-    menu.querySelector('summary').focus({preventScroll:true});
-  },true);
+    if(focus&&summary.isConnected)summary.focus({preventScroll:true});
+  }
+  function position(summary,items){
+    const viewport=window.visualViewport,margin=8,gap=6;
+    const left=(viewport?.offsetLeft||0)+margin,top=(viewport?.offsetTop||0)+margin;
+    const right=left+(viewport?.width||innerWidth)-margin*2,bottom=top+(viewport?.height||innerHeight)-margin*2;
+    const anchor=summary.getBoundingClientRect();
+    if(anchor.bottom<=top||anchor.top>=bottom||anchor.right<=left||anchor.left>=right)return false;
+    for(let parent=summary.parentElement;parent&&parent!==document.body;parent=parent.parentElement){
+      const style=getComputedStyle(parent),clip=parent.getBoundingClientRect();
+      if(/auto|scroll|hidden|clip/.test(style.overflowY)&&(anchor.bottom<=clip.top||anchor.top>=clip.bottom))return false;
+      if(/auto|scroll|hidden|clip/.test(style.overflowX)&&(anchor.right<=clip.left||anchor.left>=clip.right))return false;
+    }
+    items.style.width=`${Math.min(232,Math.max(0,right-left))}px`;
+    items.style.maxHeight=`${Math.max(0,bottom-top)}px`;
+    const natural=items.getBoundingClientRect(),below=Math.max(0,bottom-anchor.bottom-gap),above=Math.max(0,anchor.top-gap-top);
+    const upward=natural.height>below&&above>below;
+    items.style.maxHeight=`${upward?above:below}px`;
+    const box=items.getBoundingClientRect();
+    items.style.left=`${Math.max(left,Math.min(anchor.right-box.width,right-box.width))}px`;
+    items.style.top=`${Math.max(top,Math.min(upward?anchor.top-gap-box.height:anchor.bottom+gap,bottom-box.height))}px`;
+    return true;
+  }
+  function open(menu){
+    close();
+    const summary=menu.querySelector(':scope > summary'),items=menu.querySelector(':scope > .novel-action-menu-items');
+    if(!summary||!items)return;
+    menu.open=true;
+    // The native top layer escapes both the review panel and its scrolling list.
+    // Keep the buttons in their original DOM so delegation and disabled states work.
+    items.showPopover();
+    position(summary,items);
+    const listeners=new AbortController(),options={capture:true,signal:listeners.signal};
+    const observer=new MutationObserver(()=>{
+      if(!menu.isConnected||!summary.checkVisibility())close();
+    });
+    active={menu,summary,items,listeners,observer};
+    observer.observe(container,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
+    document.addEventListener('pointerdown',event=>{if(!menu.contains(event.target))close();},options);
+    document.addEventListener('focusin',event=>{if(!menu.contains(event.target))close();},options);
+    const dismiss=()=>close({focus:items.contains(document.activeElement)});
+    const follow=()=>{if(!position(summary,items))dismiss();};
+    document.addEventListener('scroll',event=>{if(!items.contains(event.target))follow();},options);
+    window.addEventListener('resize',dismiss,{signal:listeners.signal});
+    window.visualViewport?.addEventListener('resize',dismiss,{signal:listeners.signal});
+    window.visualViewport?.addEventListener('scroll',follow,{signal:listeners.signal});
+  }
+  container.addEventListener('click',event=>{
+    const summary=event.target.closest('.novel-action-menu > summary');
+    if(summary){
+      event.preventDefault();
+      if(active?.menu===summary.parentElement)close({focus:true});else open(summary.parentElement);
+      return;
+    }
+    const action=event.target.closest('.novel-action-menu-items button');
+    // Close before delegation runs; an action can still deliberately focus the text.
+    if(action&&!action.disabled)close({focus:true});
+  },{capture:true,signal:lifetime.signal});
   container.addEventListener('keydown',event=>{
-    if(event.key!=='Escape')return;
-    const menu=event.target.closest('.novel-action-menu[open]');
-    if(menu){menu.open=false;menu.querySelector('summary').focus({preventScroll:true});event.preventDefault();}
-  });
+    const menu=event.target.closest('.novel-action-menu');
+    if(!menu)return;
+    if(event.key==='Escape'&&active?.menu===menu){close({focus:true});event.preventDefault();return;}
+    if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
+    if(active?.menu!==menu)open(menu);
+    const buttons=[...active.items.querySelectorAll('button:not(:disabled)')];
+    if(!buttons.length)return;
+    const index=buttons.indexOf(document.activeElement);
+    const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:event.key==='ArrowUp'?(index<=0?buttons.length-1:index-1):(index+1)%buttons.length;
+    const button=buttons[next];button.focus({preventScroll:true});
+    const box=button.getBoundingClientRect(),popup=active.items.getBoundingClientRect();
+    if(box.top<popup.top+6)active.items.scrollTop-=popup.top+6-box.top;
+    else if(box.bottom>popup.bottom-6)active.items.scrollTop+=box.bottom-popup.bottom+6;
+    event.preventDefault();
+  },{signal:lifetime.signal});
+  return ()=>{close();lifetime.abort();};
 }
 
 export function createNovelRewriteController({container,chapters,getWorkTitle,apiInvoke,onRestore,onShowSnapshot,drafts,onDraftApplied=()=>{},canUseSuggestions=()=>true,canOpenSnapshot=()=>true,panel:providedPanel,source='ai',getWork,persistHistory}){
@@ -57,7 +124,6 @@ export function createNovelRewriteController({container,chapters,getWorkTitle,ap
     updateAvailability();
     const focused=document.activeElement,focusedCard=focused?.closest('[data-proposal-id]'),focusedMenu=focused?.closest('[data-novel-menu-key]');
     const focusKey=proposalList.contains(focused)?{proposalId:focusedCard?.dataset.proposalId,menu:focusedMenu?.dataset.novelMenuKey,chapterId:focused?.closest('.novel-rewrite-chapter')?.dataset.chapterId,locate:focused?.hasAttribute('data-rewrite-locate'),decision:focused?.dataset.rewriteDecision}:null;
-    const openMenus=new Set([...proposalList.querySelectorAll('.novel-action-menu[open]')].map(menu=>menu.dataset.novelMenuKey));
     const proposals=activeBatch?.proposals||[];proposalList.replaceChildren();
     const accepted=proposals.filter(item=>item.accepted).length,hidden=proposals.filter(item=>item.ignored).length;
     panel.querySelector('[data-rewrite-count]').textContent=proposals.length?`${proposals.length} 条建议 · 已接受 ${accepted}${hidden?` · 已隐藏 ${hidden}`:''}`:'生成后可逐条核对与采纳';
@@ -79,7 +145,6 @@ export function createNovelRewriteController({container,chapters,getWorkTitle,ap
     }
     if(!proposalList.children.length){const empty=document.createElement('p');empty.className='text-empty is-small';empty.textContent='当前筛选下没有建议，可切换筛选继续查看。';proposalList.append(empty);}
     updateAvailability();
-    for(const menu of proposalList.querySelectorAll('.novel-action-menu'))menu.open=openMenus.has(menu.dataset.novelMenuKey);
     if(focusKey){
       const card=[...proposalList.querySelectorAll('[data-proposal-id]')].find(node=>node.dataset.proposalId===focusKey.proposalId);
       const menu=[...proposalList.querySelectorAll('[data-novel-menu-key]')].find(node=>node.dataset.novelMenuKey===focusKey.menu);

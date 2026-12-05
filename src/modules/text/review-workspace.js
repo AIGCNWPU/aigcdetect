@@ -52,6 +52,7 @@ export function createReviewWorkspace({ list, kind, paragraphChars = 700, onSele
     if (compactActions) {
       const menu = element('details', 'novel-action-menu text-review-action-menu');
       const actions = element('div', 'novel-action-menu-items');
+      actions.setAttribute('popover', 'manual');
       actions.append(undo, revert); menu.append(element('summary', '', '正文操作'), actions); editActions.append(menu);
     } else editActions.append(undo, revert);
     editActions.append(draftNotice); sourceHead.append(editActions);

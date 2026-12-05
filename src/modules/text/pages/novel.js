@@ -127,7 +127,7 @@ export function renderTextNovel(container){
   const drafts=createReviewDrafts();
   aiReview=createReviewWorkspace({list:container.querySelector('[data-ai-findings]'),kind:'ai',paragraphChars:900,compactActions:true,onSelectChapter:selectResultChapter,drafts,onDetect:detectEdited,canDetect:()=>!isDetecting});
   const qualityReview=createReviewWorkspace({list:container.querySelector('[data-quality-findings]'),kind:'quality',paragraphChars:900,compactActions:true,onSelectChapter:selectResultChapter,drafts,onDetect:detectEdited,canDetect:()=>!isDetecting});
-  installNovelActionMenus(container);
+  const disposeActionMenus=installNovelActionMenus(container);
   const rewritePanel=container.querySelector('[data-rewrite-panel]'),versionHistory=container.querySelector('.novel-version-history');
   rewritePanel.before(versionHistory);
   const resultModes=aiReview.mergePanel(rewritePanel);
@@ -353,4 +353,5 @@ export function renderTextNovel(container){
   const downloadReport=async(button,kind)=>{if(!currentResult||!currentReportMeta)return;button.disabled=true;exportMessage.textContent='正在生成PDF报告…';try{const {downloadTextPdfReport}=await import('../pdf-download.js');const fileName=await downloadTextPdfReport({kind,scenario:'novel',title:currentReportMeta.title,scope:currentReportMeta.scope,chapters:currentReportMeta.chapters,result:currentResult});exportMessage.textContent=`已下载：${fileName}`;}catch(cause){exportMessage.textContent=cause?.message||'PDF报告生成失败，请重试。';}finally{button.disabled=kind==='ai'?!currentResult?.aiRisk:!currentResult?.quality;}};
   exportAi.addEventListener('click',()=>downloadReport(exportAi,'ai'));
   exportSecondary.addEventListener('click',()=>downloadReport(exportSecondary,'secondary'));
+  return disposeActionMenus;
 }
