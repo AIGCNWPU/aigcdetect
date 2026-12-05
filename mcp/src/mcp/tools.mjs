@@ -2,6 +2,7 @@ import { NovelImportError } from '../core/novel-import.js';
 import { TextAnalysisError } from '../core/text-analysis-error.js';
 import { runWithLanes } from '../limit.mjs';
 import { contentHash } from '../runtime.mjs';
+import { attachQualityRewriteSources } from './quality-rewrites.mjs';
 import { presentAnalysis, presentImport, presentRewrite, presentStatus } from './present.mjs';
 
 const NEWS_SCENARIO = { id: 'news' };
@@ -37,6 +38,52 @@ export function toolFailure(error) {
     isError: true,
     content: [{ type: 'text', text: `${code}：${message}` }],
     structuredContent: { error: { code, message, status } },
+  };
+}
+
+function rewriteToolDefinition(name, description, labels, { quality = false } = {}) {
+  return {
+    name,
+    description,
+    inputSchema: {
+      type: 'object',
+      required: ['workTitle', 'chapters'],
+      properties: {
+        workTitle: { type: 'string' },
+        chapters: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['title', 'content', 'contentHash', 'fragments'],
+            properties: {
+              id: { type: 'string' },
+              title: { type: 'string' },
+              content: { type: 'string' },
+              version: { type: 'integer' },
+              contentHash: { type: 'string', pattern: '^[a-f0-9]{64}$', description: '必须传回上次检测的章节哈希，正文变化后需重新检测。' },
+              fragments: {
+                type: 'array',
+                minItems: 1,
+                maxItems: 200,
+                items: {
+                  type: 'object',
+                  required: ['start', 'end', 'text', 'label'],
+                  properties: {
+                    fragmentId: { type: 'string' },
+                    start: { type: 'integer' },
+                    end: { type: 'integer' },
+                    text: { type: 'string' },
+                    label: { type: 'string', enum: labels },
+                    ...(quality ? { guidance: { type: 'string', maxLength: 1200, description: '质量检测返回的优化依据，随片段原样传回。' } } : {}),
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      additionalProperties: false,
+    },
   };
 }
 
@@ -121,7 +168,7 @@ export const toolDefinitions = [
   },
   {
     name: 'novel_detect_quality',
-    description: '检查网文的重复叙述和水稿。默认两项都做。只提交一章时不会把它描述成具备跨章记忆。',
+    description: '检查网文的重复叙述和水稿。默认两项都做。各章返回内容哈希和可交给水稿优化工具的证据片段；只提交一章时不表示已做跨章比较。',
     inputSchema: {
       type: 'object',
       required: ['workTitle', 'chapters'],
@@ -145,46 +192,12 @@ export const toolDefinitions = [
       additionalProperties: false,
     },
   },
-  {
-    name: 'novel_suggest_rewrites',
-    description: '根据上一次小说 AI 检测得到的 AI 或疑似 AI 片段生成替换建议。正文与当时检测内容不一致时拒绝生成。只返回建议，不修改原文。',
-    inputSchema: {
-      type: 'object',
-      required: ['workTitle', 'chapters'],
-      properties: {
-        workTitle: { type: 'string' },
-        chapters: {
-          type: 'array',
-          items: {
-            type: 'object',
-            required: ['title', 'content', 'contentHash', 'fragments'],
-            properties: {
-              id: { type: 'string' },
-              title: { type: 'string' },
-              content: { type: 'string' },
-              version: { type: 'integer' },
-              contentHash: { type: 'string', pattern: '^[a-f0-9]{64}$', description: '必须传回上次检测的章节哈希，正文变化后需重新检测。' },
-              fragments: {
-                type: 'array',
-                items: {
-                  type: 'object',
-                  required: ['start', 'end', 'text', 'label'],
-                  properties: {
-                    fragmentId: { type: 'string' },
-                    start: { type: 'integer' },
-                    end: { type: 'integer' },
-                    text: { type: 'string' },
-                    label: { type: 'string', enum: ['ai', 'suspected-ai'] },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-      additionalProperties: false,
-    },
-  },
+  rewriteToolDefinition('novel_suggest_rewrites',
+    '根据上一次小说 AI 检测得到的 AI 或疑似 AI 片段生成替换建议。正文与当时检测内容不一致时拒绝生成。只返回建议，不修改原文。',
+    ['ai', 'suspected-ai']),
+  rewriteToolDefinition('novel_suggest_quality_rewrites',
+    '为已完成重复或水稿检测的小说章节生成局部优化建议。先调用 novel_detect_quality，再传回 quality.chapterResults 对应章节的 contentHash 和 fragments。无需 AI 检测；只返回建议，不修改正文。',
+    ['repetition', 'padding'], { quality: true }),
 ];
 
 // 两种入口的说明共用这些上限；实际输入也由SDK和核心服务分别校验。
@@ -216,6 +229,25 @@ function novelChapters(args) {
     ...(chapter?.platform ? { platform: chapter.platform } : {}),
     ...(chapter?.language ? { language: chapter.language } : {}),
   }));
+}
+
+async function suggestRewrites(runtime, args, source = 'ai') {
+  const chapters = chapterList(args.chapters).map(chapter => {
+    const content = requiredString(chapter?.content, '请提供章节正文。');
+    const actual = contentHash(content);
+    if (typeof chapter.contentHash !== 'string' || !chapter.contentHash.trim()) throw new TextAnalysisError('REWRITE_SOURCE_REQUIRED', '请传回上一次检测的章节内容哈希。', 422);
+    if (chapter.contentHash.trim() !== actual) {
+      throw new TextAnalysisError('STALE_REWRITE_SOURCE', `章节“${chapter.title || ''}”已修改，请重新检测后再生成建议。`, 409);
+    }
+    return { localId: chapter.id, title: chapter.title, version: chapter.version, content, contentHash: actual, fragments: chapter.fragments };
+  });
+  const result = await runWithLanes(runtime.limiters, ['model'], () => runtime.analyzeDirect(NOVEL_SCENARIO, {
+    action: 'rewrite',
+    ...(source === 'quality' ? { source } : {}),
+    work: { title: requiredString(args.workTitle, '请提供作品名称。').trim() },
+    chapters,
+  }));
+  return toolSuccess(presentRewrite(result));
 }
 
 const handlers = {
@@ -263,37 +295,20 @@ const handlers = {
   },
   async novel_detect_quality(runtime, args) {
     const checks = Array.isArray(args.checks) && args.checks.length ? args.checks : ['repetition', 'padding'];
+    const chapters = novelChapters(args);
     const result = await runWithLanes(runtime.limiters, ['model'], () => runtime.analyzeDirect(NOVEL_SCENARIO, {
       action: 'analyze',
       work: { title: requiredString(args.workTitle, '请提供作品名称。').trim() },
-      chapters: novelChapters(args),
+      chapters,
       checks,
     }));
-    return toolSuccess(presentAnalysis(result, { section: 'quality' }));
+    return toolSuccess(presentAnalysis({ ...result, quality: attachQualityRewriteSources(chapters, result.quality) }, { section: 'quality' }));
   },
   async novel_suggest_rewrites(runtime, args) {
-    const chapters = chapterList(args.chapters).map(chapter => {
-      const content = requiredString(chapter?.content, '请提供章节正文。');
-      const actual = contentHash(content);
-      if (typeof chapter.contentHash !== 'string' || !chapter.contentHash.trim()) throw new TextAnalysisError('REWRITE_SOURCE_REQUIRED', '请传回上一次检测的章节内容哈希。', 422);
-      if (typeof chapter.contentHash === 'string' && chapter.contentHash.trim() && chapter.contentHash.trim() !== actual) {
-        throw new TextAnalysisError('STALE_REWRITE_SOURCE', `章节“${chapter.title || ''}”已修改，请重新检测后再生成建议。`, 409);
-      }
-      return {
-        localId: chapter.id,
-        title: chapter.title,
-        version: chapter.version,
-        content,
-        contentHash: actual,
-        fragments: chapter.fragments,
-      };
-    });
-    const result = await runWithLanes(runtime.limiters, ['model'], () => runtime.analyzeDirect(NOVEL_SCENARIO, {
-      action: 'rewrite',
-      work: { title: requiredString(args.workTitle, '请提供作品名称。').trim() },
-      chapters,
-    }));
-    return toolSuccess(presentRewrite(result));
+    return suggestRewrites(runtime, args);
+  },
+  async novel_suggest_quality_rewrites(runtime, args) {
+    return suggestRewrites(runtime, args, 'quality');
   },
 };
 

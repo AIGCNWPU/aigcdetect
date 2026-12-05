@@ -10,6 +10,27 @@ const chapterFields = {
   language: z.enum(['zh', 'en']).optional(),
 };
 
+function rewriteShape(labels, { quality = false } = {}) {
+  return {
+    workTitle: z.string().min(1).max(120),
+    chapters: z.array(z.object({
+      id: z.string().optional(),
+      title: z.string().min(1).max(120),
+      content: z.string().min(1).max(100000),
+      version: z.number().int().optional(),
+      contentHash: z.string().regex(/^[a-f0-9]{64}$/),
+      fragments: z.array(z.object({
+        fragmentId: z.string().optional(),
+        start: z.number().int(),
+        end: z.number().int(),
+        text: z.string(),
+        label: z.enum(labels),
+        ...(quality ? { guidance: z.string().max(1200).optional() } : {}),
+      })).min(1).max(200),
+    })).min(1).max(20),
+  };
+}
+
 const inputShapes = {
   text_service_status: {},
   news_import_article: { url: z.string() },
@@ -37,23 +58,8 @@ const inputShapes = {
       platform: z.string().optional(),
     })).min(1).max(20),
   },
-  novel_suggest_rewrites: {
-    workTitle: z.string().min(1).max(120),
-    chapters: z.array(z.object({
-      id: z.string().optional(),
-      title: z.string().min(1).max(120),
-      content: z.string().min(1).max(100000),
-      version: z.number().int().optional(),
-      contentHash: z.string().regex(/^[a-f0-9]{64}$/),
-      fragments: z.array(z.object({
-        fragmentId: z.string().optional(),
-        start: z.number().int(),
-        end: z.number().int(),
-        text: z.string(),
-        label: z.enum(['ai', 'suspected-ai']),
-      })).min(1),
-    })).min(1).max(20),
-  },
+  novel_suggest_rewrites: rewriteShape(['ai', 'suspected-ai']),
+  novel_suggest_quality_rewrites: rewriteShape(['repetition', 'padding'], { quality: true }),
 };
 
 export function createMcpServer(runtime) {

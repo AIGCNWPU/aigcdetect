@@ -89,7 +89,7 @@ test('旧令牌名称仍然有效', () => {
 });
 
 test('MCP 工具与 HTTP 检测共用编排', async () => {
-  assert.equal(toolDefinitions.length, 8);
+  assert.equal(toolDefinitions.length, 9);
   const runtime = runtimeFor();
   const toolResult = await callTool(runtime, 'news_detect_ai', { title: '稿件', content: article });
   assert.equal(toolResult.structuredContent.aiRisk.documentScore.label, 'ai');

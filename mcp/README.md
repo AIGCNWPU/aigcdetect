@@ -10,7 +10,7 @@
 
 HTTP 适合放到服务器上。`node src/start.mjs` 先启动内部服务，再启动对外代理。内部服务默认监听 `127.0.0.1:8088`，代理默认监听 `127.0.0.1:8080`。调用方访问代理，并在 `Authorization: Bearer` 中携带 `SERVICE_AUTH_TOKEN`。旧的 `API_AUTH_TOKEN` 和 `MCP_AUTH_TOKEN` 仍然有效。
 
-代理只放行这些路径。前 8 个与 MCP 工具一一对应：
+代理只放行这些路径。8 个单项 REST 接口提供 9 个 MCP 工具，AI 改写和水稿优化共用改写路径：
 
 - `GET /api/v1/text/status`：查看 EGTE、DeepSeek 和可选导入服务是否可用。对应 `text_service_status`。
 - `POST /api/v1/text/news/import`：提取公开新闻正文，不检测。对应 `news_import_article`。
@@ -19,10 +19,10 @@ HTTP 适合放到服务器上。`node src/start.mjs` 先启动内部服务，再
 - `POST /api/v1/text/novel/import`：提取公开章节正文，一次一章，不检测。对应 `novel_import_chapter`。
 - `POST /api/v1/text/novel/ai-risk`：网文句级 AI 检测，并在各章结果中返回内容哈希。对应 `novel_detect_ai`。
 - `POST /api/v1/text/novel/quality`：重复叙述和水稿检查。`checks` 可只选 `repetition` 或 `padding`，省略时两项都做。对应 `novel_detect_quality`。
-- `POST /api/v1/text/novel/rewrite`：只返回改写建议。对应 `novel_suggest_rewrites`。
+- `POST /api/v1/text/novel/rewrite`：只返回改写建议。对应 `novel_suggest_rewrites`；`source: "quality"` 对应 `novel_suggest_quality_rewrites`。
 - `POST /api/v1/text/news`：新闻综合入口。`checks` 可选 `ai-risk` 与 `proofreading`，一次请求可以同时做。
 - `POST /api/v1/text/novel`：网文综合入口。`checks` 可选 `ai-risk`、`repetition`、`padding`。`action` 为 `rewrite` 时只返回改写建议。
-- `POST /mcp`：同一套能力的 8 个 MCP 工具。
+- `POST /mcp`：同一套能力的 9 个 MCP 工具。
 
 本地 MCP 客户端使用标准输入输出，不需要令牌：
 
@@ -63,9 +63,9 @@ docker run -i --rm --network host --env-file .env --entrypoint node news-article
 
 ## 兼容性与结果
 
-MCP 协议服务名继续为 `aigcdetect-text`，八个工具名不变。`src/mcp/` 为工具、协议和结果的共同实现，原 `src/tools.mjs`、`src/mcp-app.mjs`、`src/present.mjs` 保留转出兼容。HTTP 使用无会话 JSON 响应，`GET /mcp` 返回 405，不提供持久事件流。
+MCP 协议服务名继续为 `aigcdetect-text`，原八个工具名不变，新增 `novel_suggest_quality_rewrites`。`src/mcp/` 为工具、协议和结果的共同实现，原 `src/tools.mjs`、`src/mcp-app.mjs`、`src/present.mjs` 保留转出兼容。HTTP 使用无会话 JSON 响应，`GET /mcp` 返回 405，不提供持久事件流。
 
-小说改写必须传回检测结果的 `contentHash`；缺失或正文变化即拒绝。REST 改写支持 `source: "quality"`，与网页共用水稿证据校验、局部替换及明确冗余删除规则。MCP `novel_suggest_rewrites` 当前仍接收 AI 风险片段；水稿优化生成使用 REST 入口。服务仅生成建议，不保存章节版本或覆盖正文；接受、隐藏、恢复等状态由网页维护。
+小说改写必须传回检测结果的 `contentHash`；缺失或正文变化即拒绝。REST 改写支持 `source: "quality"`，与网页共用水稿证据校验、局部替换及明确冗余删除规则。MCP `novel_suggest_rewrites` 继续接收 AI 风险片段；水稿优化先调用 `novel_detect_quality`，再把 `quality.chapterResults` 的本章 `contentHash` 与 `fragments` 交给 `novel_suggest_quality_rewrites`，无需 AI 检测。调用步骤见[水稿优化 MCP](QUALITY_REWRITES.md)。服务仅生成建议，不保存章节版本或覆盖正文；接受、隐藏、恢复等状态由网页维护。
 
 `detail: "full"` 保留句级/段落得分与原文位置、模型版本、阈值和输入有效字数；新闻审校保留六阶段检查内容与问题。健康探测要求成功 HTTP 响应，健康接口还须就绪；模型探测携带鉴权访问 `/models`，401/404 不算可用。该探测不能代替一次真实模型生成验证。
 

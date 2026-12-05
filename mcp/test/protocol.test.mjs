@@ -44,6 +44,9 @@ async function upstream(){
         else if(payload.reviewStage){
           const paragraph=payload.paragraphs[0];
           findings=[{paragraphId:paragraph.paragraphId,quote:paragraph.text,type:'表达核查',severity:'warning',message:'请核实记录。',suggestion:'与原始记录核对。'}];
+        }else if(payload.paragraphs){
+          const paragraph=payload.paragraphs[0];
+          findings=[{type:'padding',severity:'warning',message:'这段可以精简。',suggestion:'保留必要情节。',evidence:[{paragraphId:paragraph.paragraphId,quote:paragraph.text}]}];
         }
         return response.end(JSON.stringify({choices:[{finish_reason:'stop',message:{content:JSON.stringify({findings})}}]}));
       }
@@ -83,6 +86,10 @@ async function exercise(client,{imports=false}={}){
   assert.equal(novel.aiRisk.chapters.length,2);assert.equal(novel.aiRisk.chapters[0].contentHash,contentHash(content));
   for(const chapter of novel.aiRisk.chapters)assert.ok(chapter.findings.every(item=>item.inputCharacterCount>=50));
   const quality=await call('novel_detect_quality',{workTitle:'协议作品',chapters:[chapters[0]]});assert.equal(quality.coverage.crossChapter,'not-available');
+  const qualityChapter=quality.quality.chapterResults[0];
+  assert.equal(qualityChapter.contentHash,contentHash(content));assert.ok(qualityChapter.fragments.length);
+  const qualityRewritten=await call('novel_suggest_quality_rewrites',{workTitle:'协议作品',chapters:[{...chapters[0],contentHash:qualityChapter.contentHash,fragments:qualityChapter.fragments}]});
+  assert.ok(qualityRewritten.proposals.length);assert.equal(qualityRewritten.proposals[0].label,'padding');
   const multi=await call('novel_detect_quality',{workTitle:'协议作品',chapters});assert.equal(multi.coverage.crossChapter,'same-request');
   const chapter=novel.aiRisk.chapters[0];
   const rewriteInput={...chapters[0],contentHash:chapter.contentHash,fragments:chapter.fragments};
@@ -108,7 +115,7 @@ test('真实stdio入口通过SDK握手和工具调用，保持最新合并、六
   finally{await client.close();await closeServer(fixture.server);}
 });
 
-test('HTTP服务经真实SDK调用同八个工具，公开导入走独立核心而非原网页网关', {timeout:30000},async()=>{
+test('HTTP服务经真实SDK调用九个工具，公开导入走独立核心而非原网页网关', {timeout:30000},async()=>{
   const fixture=await upstream();let imports=0;
   const runtime=createRuntime({env:{...fixture.env,MCP_PROFILE:'provider'},pageRequest:null,importOptions:{
     lookup:async()=>[{address:'93.184.216.34',family:4}],

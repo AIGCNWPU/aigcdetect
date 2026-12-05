@@ -65,4 +65,6 @@
 
 | LOCAL-008 | 2026-12-04 | 只读检查现有服务器Nginx/域名/权限，准备MCP/API公网接入配置；EGTE原位，不部署，不使用Computer Use | [接入检查记录](PUBLIC_ACCESS_PREP_20261204.md)、mcp/deploy/public-access下的审阅说明、回环Nginx、两种Cloudflare ingress片段和用户服务模板；本台账 | 本分支「准备文本MCP与API公网接入审阅配置」提交，按负责人约定保存并同步远端草案 | 实际计算服务器无Nginx及80/443监听，域名走Cloudflare、证书有效，主站仍299de44；当前账号sudo明确拒绝，用户manager运行但Linger=no，用户只有阿里云账号，需域名管理者配合。两方案Cloudflare离线校验及9组匹配通过，18080空闲，回环代理11路由静态检查和项目链接检查通过；无Nginx环境，未运行nginx -t。文本状态200/匿名401、EGTE健康ready。未改业务源码，未安装/复制服务器配置、启停或重载任何服务，未改DNS/安全组/隧道，不部署；仅配置审阅稿入Git，私有检查输出不入库 |
 
+| OWNER-034 | 2026-12-05 | 将网页水稿优化建议封装为 MCP，并授权隔离发布供自己的百炼账号接入，保留同学原服务与 EGTE 位置 | mcp/src/mcp/tools.mjs、app.mjs、quality-rewrites.mjs；MCP 测试、README、HANDOFF、QUALITY_REWRITES.md | 本分支「增加独立水稿优化MCP并补齐质量改写证据」提交，按约定同步远端 | 保留原八工具，新增 novel_suggest_quality_rewrites；质量结果按章附哈希与绝对位置片段，保留首处重复并合并重叠证据；沿用现有 MIT 编辑规则、局部替换/删除及哈希校验，不改主网站业务源码。30 项 MCP 测试全部通过，覆盖真实 stdio/HTTP SDK 与旧工具；全量 652 项中 643 通过、9 项可选环境依赖跳过、0 失败；14 核心/许可副本、结构检查、构建与差异检查通过。隔离发布使用独立目录和端口，部署及公网验收结果另行记录，不把源码推送当作上线完成 |
+
 BASE条目用于交代初始化前已确认并上线的行为，不代表本次重新修改或重复发布这些代码。

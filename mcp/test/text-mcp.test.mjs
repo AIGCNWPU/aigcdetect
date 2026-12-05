@@ -47,10 +47,11 @@ function runtimeFor(overrides = {}) {
   });
 }
 
-test('工具清单只有新闻和网文的八个工具', () => {
+test('原八工具保持名称并增加独立水稿优化工具', () => {
   assert.deepEqual(toolDefinitions.map(tool => tool.name), [
     'text_service_status', 'news_import_article', 'news_detect_ai', 'news_proofread',
     'novel_import_chapter', 'novel_detect_ai', 'novel_detect_quality', 'novel_suggest_rewrites',
+    'novel_suggest_quality_rewrites',
   ]);
   createMcpServer(runtimeFor());
 });

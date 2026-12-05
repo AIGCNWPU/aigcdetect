@@ -4,7 +4,7 @@ AI检测平台网页框架：**4 个模块、10 个业务场景页**。新闻与
 
 ## 本地启动
 
-新闻与网文另有可独立部署的八工具 [MCP包](mcp/README.md)，整合改动和接手范围见 [简短交接说明](mcp/HANDOFF.md)。该包在 `mcp/` 内单独安装依赖，支持stdio和带Bearer鉴权的HTTP `/mcp`入口。
+新闻与网文另有可独立部署的九工具 [MCP包](mcp/README.md)，整合改动和接手范围见 [简短交接说明](mcp/HANDOFF.md)。该包在 `mcp/` 内单独安装依赖，支持stdio和带Bearer鉴权的HTTP `/mcp`入口。
 
 Node.js >=20，推荐22。运行时不依赖第三方包；构建使用 esbuild 隔离各场景模块，先运行 `npm ci` 安装构建依赖。
 
