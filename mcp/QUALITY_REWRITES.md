@@ -60,4 +60,6 @@ console.log(proposed.structuredContent.proposals);
 - 检测与优化仅使用模型队列，无需等待或调用 EGTE AI 检测；模型 Key 仍由后端私有配置管理。
 - REST 仍使用 `/api/v1/text/novel/rewrite`，请求体增加 `source: "quality"`。REST 和 MCP 的章节参数名分别为 `localId` 和 `id`。
 - 部署新版后，MCP `tools/list` 应返回九个工具。百炼已有 HTTP MCP 连接需要重新读取工具清单；无需逐个注册 API 插件。
-- 旧服务器进程不会因推送源码自动更新。隔离发布使用独立目录、端口和私有配置，不覆盖原服务；临时公网隧道用于演示与联调，不提供固定域名或可用性保证。
+- 共享服务器可以使用 `deploy/shared-extension.mjs` 生成入口适配，把第九个工具接入原进程。原八工具的定义、处理器和共享核心保留；新工具使用提交内的编辑核心。
+- `SERVICE_QUALITY_MODEL_API_KEY`、`SERVICE_QUALITY_MODEL_API_URL`、`SERVICE_QUALITY_MODEL_NAME` 和 `SERVICE_QUALITY_MODEL_MAX_OUTPUT_TOKENS` 可单独指定新增工具的模型。它有独立的单并发队列，不占用原八工具的模型队列。
+- 原 MCP 地址和鉴权保持不变；更新同一进程需要一次短暂重启，发布前应备份并等待在途请求结束。原有临时公网地址仍受临时隧道的生命周期限制。

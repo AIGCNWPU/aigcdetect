@@ -2,7 +2,7 @@ import { NovelImportError } from '../core/novel-import.js';
 import { TextAnalysisError } from '../core/text-analysis-error.js';
 import { runWithLanes } from '../limit.mjs';
 import { contentHash } from '../runtime.mjs';
-import { attachQualityRewriteSources } from './quality-rewrites.mjs';
+import { attachQualityRewriteSources, runQualityRewrite } from './quality-rewrites.mjs';
 import { presentAnalysis, presentImport, presentRewrite, presentStatus } from './present.mjs';
 
 const NEWS_SCENARIO = { id: 'news' };
@@ -241,12 +241,14 @@ async function suggestRewrites(runtime, args, source = 'ai') {
     }
     return { localId: chapter.id, title: chapter.title, version: chapter.version, content, contentHash: actual, fragments: chapter.fragments };
   });
-  const result = await runWithLanes(runtime.limiters, ['model'], () => runtime.analyzeDirect(NOVEL_SCENARIO, {
+  const payload = {
     action: 'rewrite',
     ...(source === 'quality' ? { source } : {}),
     work: { title: requiredString(args.workTitle, '请提供作品名称。').trim() },
     chapters,
-  }));
+  };
+  const result = source === 'quality' ? await runQualityRewrite(runtime, payload)
+    : await runWithLanes(runtime.limiters, ['model'], () => runtime.analyzeDirect(NOVEL_SCENARIO, payload));
   return toolSuccess(presentRewrite(result));
 }
 

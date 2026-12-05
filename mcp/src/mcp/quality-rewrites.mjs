@@ -1,5 +1,34 @@
 import { segmentText } from '../core/segmentation.js';
 import { contentHash } from '../runtime.mjs';
+import { randomUUID } from 'node:crypto';
+import { createTextModelClient } from '../core/model-client.js';
+import { runTextScenario } from '../core/service.js';
+import { createLimiter } from '../limit.mjs';
+
+const qualityRuntimes = new WeakMap();
+
+// 共享服务器可给新增工具单独配置模型凭据；原八工具继续使用原运行时。
+export function runQualityRewrite(runtime, payload) {
+  let quality = qualityRuntimes.get(runtime);
+  if (!quality) {
+    const env = runtime.env || {};
+    const modelClient = env.SERVICE_QUALITY_MODEL_API_KEY ? createTextModelClient({
+      env: {
+        ...env,
+        TEXT_MODEL_API_KEY: env.SERVICE_QUALITY_MODEL_API_KEY,
+        TEXT_MODEL_API_URL: env.SERVICE_QUALITY_MODEL_API_URL || env.TEXT_MODEL_API_URL,
+        TEXT_MODEL_NAME: env.SERVICE_QUALITY_MODEL_NAME || env.TEXT_MODEL_NAME,
+        TEXT_MODEL_MAX_OUTPUT_TOKENS: env.SERVICE_QUALITY_MODEL_MAX_OUTPUT_TOKENS || env.TEXT_MODEL_MAX_OUTPUT_TOKENS,
+      },
+      fetchImpl: runtime.fetchImpl,
+    }) : runtime.modelClient;
+    quality = { modelClient, limit: createLimiter({ concurrency: 1, queueLength: 1, waitMs: 2000 }) };
+    qualityRuntimes.set(runtime, quality);
+  }
+  return quality.limit(() => runTextScenario({ id: 'novel' }, payload, {
+    requestId: randomUUID(), modelClient: quality.modelClient, egteClient: runtime.egteClient, logger: runtime.logger || console,
+  }));
+}
 
 // 质量报告中的位置相对于段落；改写服务需要整章 UTF-16 位置。
 // 与网页复核保持相同的证据回查、保留首处重复和重叠范围合并规则。

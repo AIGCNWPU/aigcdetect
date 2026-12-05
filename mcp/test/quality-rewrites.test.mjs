@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createRuntime, contentHash } from '../src/runtime.mjs';
 import { callTool } from '../src/mcp/tools.mjs';
 import { qualityRewriteFragments } from '../src/mcp/quality-rewrites.mjs';
+import { integrateSharedTools, integrateSharedApp } from '../deploy/shared-extension.mjs';
 
 const repeated = '他又把同一句话从头到尾说了一遍，内容没有增加，仍然只是把已经解释过的事情重新解释。';
 const content = `他把车票收进口袋，向站台入口走去。🚉\n\n${repeated}\n\n${repeated}\n\n值班员拿着记录簿出来，告诉他末班车已经取消。`;
@@ -96,4 +97,34 @@ test('没有问题的章节仍返回本章哈希和空片段，不制造优化�
   assert.equal(chapter.contentHash, contentHash(text));
   assert.deepEqual(chapter.fragments, []);
   assert.equal(f.aiCalls(), 0);
+});
+
+test('共享服务仅新增工具使用专用模型Key和模型，不改变原模型配置', async () => {
+  const env = { TEXT_MODEL_PROVIDER: 'deepseek', TEXT_MODEL_API_KEY: 'original-model-key', TEXT_MODEL_NAME: 'original-model',
+    SERVICE_QUALITY_MODEL_API_KEY: 'quality-only-key', SERVICE_QUALITY_MODEL_NAME: 'quality-model', SERVICE_QUALITY_MODEL_API_URL: 'https://api.deepseek.com/chat/completions' };
+  let oldModelCalls = 0, newModelCalls = 0;
+  const runtime = createRuntime({ env, egteClient: {}, pageRequest: null,
+    modelClient: { configured: true, async analyze() { oldModelCalls++; throw new Error('Old model must not handle new tool'); } },
+    fetchImpl: async (url, options) => {
+      assert.equal(String(url), 'https://api.deepseek.com/chat/completions');
+      assert.equal(options.headers.Authorization, 'Bearer quality-only-key');
+      const body = JSON.parse(options.body); assert.equal(body.model, 'quality-model');
+      const input = JSON.parse(body.messages.at(-1).content); newModelCalls++;
+      return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ findings: input.fragments.map(f => ({ fragmentId: f.fragmentId, after: '他核对完车票后离开站台。', reason: '精简重复表达。' })) }) } }] }), { headers: { 'Content-Type': 'application/json' } });
+    },
+  });
+  const result = await callTool(runtime, 'novel_suggest_quality_rewrites', { workTitle: '作品', chapters: [{ title: '一章', content, contentHash: contentHash(content), fragments: [{ start: 0, end: 5, text: content.slice(0, 5), label: 'padding' }] }] });
+  assert.equal(result.isError, undefined); assert.equal(oldModelCalls, 0); assert.equal(newModelCalls, 1);
+  assert.equal(env.TEXT_MODEL_API_KEY, 'original-model-key'); assert.equal(env.TEXT_MODEL_NAME, 'original-model');
+});
+
+test('共享入口适配只修改质量结果并追加第九工具，拒绝二次覆盖或未知入口', () => {
+  const tools = "const handlers = {};\n    return toolSuccess(presentAnalysis(result, { section: 'quality' }));\nexport async function callTool(runtime, name, args = {}) {\n}";
+  const patched = integrateSharedTools(tools);
+  assert.ok(patched.includes('toolDefinitions.push'));
+  assert.ok(patched.includes('handlers.novel_suggest_quality_rewrites'));
+  assert.ok(patched.includes('attachQualityRewriteSources'));
+  assert.throws(() => integrateSharedTools(patched), /已经接入/);
+  assert.throws(() => integrateSharedTools('unrelated service'), /源码与预期不符/);
+  assert.ok(integrateSharedApp('export function createMcpServer(runtime) {\n}').includes('inputShapes.novel_suggest_quality_rewrites'));
 });

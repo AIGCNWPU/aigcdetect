@@ -31,6 +31,8 @@ function rewriteShape(labels, { quality = false } = {}) {
   };
 }
 
+export const qualityRewriteInputShape = rewriteShape(['repetition', 'padding'], { quality: true });
+
 const inputShapes = {
   text_service_status: {},
   news_import_article: { url: z.string() },
@@ -59,7 +61,7 @@ const inputShapes = {
     })).min(1).max(20),
   },
   novel_suggest_rewrites: rewriteShape(['ai', 'suspected-ai']),
-  novel_suggest_quality_rewrites: rewriteShape(['repetition', 'padding'], { quality: true }),
+  novel_suggest_quality_rewrites: qualityRewriteInputShape,
 };
 
 export function createMcpServer(runtime) {

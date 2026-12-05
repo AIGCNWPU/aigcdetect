@@ -1,6 +1,6 @@
 # 新闻与网文 MCP / API 整合说明（更新于2026-12-05）
 
-2026-12-05 新增第九个工具 `novel_suggest_quality_rewrites`，沿用网页水稿优化逻辑。`novel_detect_quality` 现在附带每章哈希和可直接交给优化工具的证据片段；只需质量结果，不等待 AI 检测。原八工具与 REST 路径保持兼容。调用与隔离发布说明见 [QUALITY_REWRITES.md](QUALITY_REWRITES.md)；以下保留此前同步记录。
+2026-12-05 新增第九个工具 `novel_suggest_quality_rewrites`，沿用网页水稿优化逻辑。`novel_detect_quality` 现在附带每章哈希和可直接交给优化工具的证据片段；只需质量结果，不等待 AI 检测。原八工具与 REST 路径保持兼容。调用与共享服务接入说明见 [QUALITY_REWRITES.md](QUALITY_REWRITES.md)；以下保留此前同步记录。
 
 本轮把提供的包放入根目录 `mcp/`，保留独立运行、同一组八个工具、stdio与带Bearer鉴权的HTTP `/mcp`入口。业务范围只有新闻和网文。
 
