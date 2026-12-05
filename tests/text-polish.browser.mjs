@@ -1,3 +1,4 @@
+import { clickNovelAction } from './helpers/novel-actions.mjs';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {mkdir} from 'node:fs/promises';
@@ -39,6 +40,7 @@ try{
   const ai=page.locator('[data-result-service-panel="ai-risk"]');
   await ai.getByRole('button',{name:'编辑正文',exact:true}).click();
   await ai.getByLabel('编辑正文：体验验收新闻',{exact:true}).fill(initial+'编辑补充了这条事实。');
+  assert.equal(await ai.locator('.novel-action-menu').count(),0);
   await ai.getByRole('button',{name:'撤销上一步',exact:true}).click();
   assert.equal(await ai.getByLabel('编辑正文：体验验收新闻',{exact:true}).inputValue(),initial);
   await ai.getByLabel('编辑正文：体验验收新闻',{exact:true}).fill(initial+'这是第二稿新正文。');
@@ -84,11 +86,11 @@ try{
   assert.match(await editor.inputValue(),/核对记录后继续前行/);
   assert.equal(await editor.evaluate(node=>node.value.slice(node.selectionStart,node.selectionEnd)),await page.getByLabel('筛选修改建议').selectOption('accepted').then(()=>page.locator('.novel-rewrite-compare>div').nth(1).locator('p').textContent()));
   await page.getByLabel('筛选修改建议').selectOption('pending');assert.equal(await page.locator('.novel-rewrite-proposal').count(),proposals-1);
-  await novelAi.getByRole('button',{name:'撤销上一步',exact:true}).click();
+  await clickNovelAction(novelAi.getByRole('button',{name:'撤销上一步',exact:true, includeHidden: true }));
   assert.equal(await editor.inputValue(),'甲章'+initial);assert.doesNotMatch(await page.getByRole('tab',{name:'甲章',exact:true}).innerText(),/已修改/);
   assert.equal(await page.locator('.novel-rewrite-proposal').count(),proposals);
-  await page.getByRole('button',{name:'接受全部选中章节',exact:true}).click();
-  await novelAi.getByRole('button',{name:'撤销上一步',exact:true}).click();
+  await clickNovelAction(page.locator('[data-rewrite-panel]').getByRole('button',{name:'接受全部选中章节',exact:true, includeHidden: true }));
+  await clickNovelAction(novelAi.getByRole('button',{name:'撤销上一步',exact:true, includeHidden: true }));
   await page.getByRole('tab',{name:'全文',exact:true}).click();
   assert.equal(await novelAi.getByLabel('编辑正文：乙章',{exact:true}).inputValue(),'乙章'+initial);
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);

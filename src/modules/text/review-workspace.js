@@ -34,7 +34,7 @@ function scrollInside(container, target) {
   container.scrollTop += item.top - box.top - container.clientTop - inset;
 }
 
-export function createReviewWorkspace({ list, kind, paragraphChars = 700, onSelectChapter = () => {}, drafts, onDetect, canDetect = () => true }) {
+export function createReviewWorkspace({ list, kind, paragraphChars = 700, onSelectChapter = () => {}, drafts, onDetect, canDetect = () => true, compactActions = false }) {
   installReviewStyles();
   const workspace = element('section', 'text-review-workspace'); workspace.hidden = true;
   const source = element('section', 'text-review-source'), sourceHead = element('header');
@@ -47,7 +47,15 @@ export function createReviewWorkspace({ list, kind, paragraphChars = 700, onSele
   setCreditButtonContent(detect, '开始检测');
   const draftNotice = element('small', 'text-review-draft-notice'); draftNotice.setAttribute('role', 'status');
   const editActions = element('div', 'text-review-edit-actions');
-  if (drafts) { editActions.append(edit, detect, undo, revert, draftNotice); sourceHead.append(editActions); }
+  if (drafts) {
+    editActions.append(edit, detect);
+    if (compactActions) {
+      const menu = element('details', 'novel-action-menu text-review-action-menu');
+      const actions = element('div', 'novel-action-menu-items');
+      actions.append(undo, revert); menu.append(element('summary', '', '正文操作'), actions); editActions.append(menu);
+    } else editActions.append(undo, revert);
+    editActions.append(draftNotice); sourceHead.append(editActions);
+  }
   const help = kind === 'ai' ? '点击正文高亮或右侧卡片可双向定位'
     : '点击高亮查看对应问题，或从右侧卡片定位原文';
   sourceHead.prepend(element('h4', '', '本次检测原文'), documentSelect, previous, next, navigation, element('small', '', help));

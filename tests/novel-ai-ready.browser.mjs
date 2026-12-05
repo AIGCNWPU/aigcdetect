@@ -1,3 +1,4 @@
+import { clickNovelAction } from './helpers/novel-actions.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chromium } from '../tmp/browser-check/node_modules/playwright/index.mjs';
@@ -87,7 +88,7 @@ try {
       if (mode === 'quality-pending' || mode === 'quality-retry') {
         // Late quality data must preserve both the accepted text and hidden card state.
         assert.equal(await aiPanel.getByRole('button', { name: '开始检测', exact: true }).isDisabled(), true);
-        await proposals.first().getByRole('button', { name: '隐藏', exact: true }).click();
+        await clickNovelAction(proposals.first().getByRole('button', { name: '隐藏', exact: true, includeHidden: true }));
         assert.equal(await proposals.count(), 0);
         assert.equal(await editor.inputValue(), edited);
         quality.release();
@@ -97,14 +98,14 @@ try {
       assert.equal(await editor.inputValue(), edited);
       if (mode === 'quality-pending' || mode === 'quality-retry') {
         assert.equal(await proposals.count(), 0);
-        await page.getByRole('button', { name: '恢复隐藏建议', exact: true }).click();
+        await clickNovelAction(page.locator('[data-rewrite-panel]').getByRole('button', { name: '恢复隐藏建议', exact: true, includeHidden: true }));
       }
       assert.equal(await proposals.first().getByRole('button', { name: '已接受', exact: true }).isDisabled(), true);
       assert.equal(await generate.isDisabled(), true); // Edited text still requires its own fresh AI result.
       assert.equal(await page.locator('.novel-version-chapter article').count(), 1);
       assert.equal(rewriteCalls, 1);
       assert.equal(qualityCalls, mode === 'quality-retry' ? 2 : 1);
-      await proposals.first().getByRole('button', { name: '恢复', exact: true }).click();
+      await clickNovelAction(proposals.first().getByRole('button', { name: '恢复', exact: true, includeHidden: true }));
       assert.equal(await editor.inputValue(), text);
       assert.equal(await generate.isEnabled(), true);
       assert.deepEqual(errors, []);

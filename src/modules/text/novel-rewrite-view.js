@@ -9,11 +9,34 @@ function currentVersion(chapter){return chapter.versions.find(item=>item.version
 function chapterRun(work,versionId){return [...(work.runs||[])].reverse().find(run=>Object.values(run.versionIds||{}).includes(versionId));}
 function workByTitle(history,title){return history.works.find(item=>item.workTitle===title)||null;}
 
+export function renderNovelActionMenu(label,actions,key){
+  return `<details class="novel-action-menu" data-novel-menu-key="${escapeHtml(key)}"><summary>${escapeHtml(label)}</summary><div class="novel-action-menu-items">${actions}</div></details>`;
+}
+
+export function installNovelActionMenus(container){
+  container.addEventListener('click',event=>{
+    for(const menu of container.querySelectorAll('.novel-action-menu[open]')){
+      if(!menu.contains(event.target))menu.open=false;
+    }
+    const action=event.target.closest('.novel-action-menu button');
+    if(!action||action.disabled)return;
+    const menu=action.closest('details');
+    menu.open=false;
+    // Close before the action runs; locating a suggestion can then focus its text.
+    menu.querySelector('summary').focus({preventScroll:true});
+  },true);
+  container.addEventListener('keydown',event=>{
+    if(event.key!=='Escape')return;
+    const menu=event.target.closest('.novel-action-menu[open]');
+    if(menu){menu.open=false;menu.querySelector('summary').focus({preventScroll:true});event.preventDefault();}
+  });
+}
+
 export function createNovelRewriteController({container,chapters,getWorkTitle,apiInvoke,onRestore,onShowSnapshot,drafts,onDraftApplied=()=>{},canUseSuggestions=()=>true,canOpenSnapshot=()=>true,panel:providedPanel,source='ai',getWork,persistHistory}){
   const panel=providedPanel||container.querySelector('[data-rewrite-panel]'),status=panel.querySelector('[data-rewrite-status]'),proposalList=panel.querySelector('[data-rewrite-proposals]'),historyList=providedPanel?document.createElement('div'):container.querySelector('[data-rewrite-history]');
   const proposalFilter=document.createElement('select');proposalFilter.setAttribute('aria-label',source==='quality'?'筛选优化建议':'筛选修改建议');
   for(const [value,label] of [['all','全部建议'],['pending','待处理'],['accepted','已接受'],['conflict','有冲突']])proposalFilter.add(new Option(label,value));
-  proposalList.before(proposalFilter);proposalFilter.addEventListener('change',renderProposals);
+  panel.querySelector('.novel-rewrite-toolbar').prepend(proposalFilter);proposalFilter.addEventListener('change',renderProposals);
   const store=createNovelRewriteStore(),sessions=new Map();let history={schemaVersion:1,works:[],updatedAt:null},activeWork=null,activeBatch=null,generating=false,requestGeneration=0;
   // 清理旧版改写功能的持久记录，不影响其他业务的浏览器数据。
   try{globalThis.localStorage?.removeItem('veritas_novel_rewrite_history_v1');}catch{ /* 站点存储可能被禁用 */ }
@@ -32,18 +55,23 @@ export function createNovelRewriteController({container,chapters,getWorkTitle,ap
   }
   function renderProposals(){
     updateAvailability();
+    const focused=document.activeElement,focusedCard=focused?.closest('[data-proposal-id]'),focusedMenu=focused?.closest('[data-novel-menu-key]');
+    const focusKey=proposalList.contains(focused)?{proposalId:focusedCard?.dataset.proposalId,menu:focusedMenu?.dataset.novelMenuKey,chapterId:focused?.closest('.novel-rewrite-chapter')?.dataset.chapterId,locate:focused?.hasAttribute('data-rewrite-locate'),decision:focused?.dataset.rewriteDecision}:null;
+    const openMenus=new Set([...proposalList.querySelectorAll('.novel-action-menu[open]')].map(menu=>menu.dataset.novelMenuKey));
     const proposals=activeBatch?.proposals||[];proposalList.replaceChildren();
+    const accepted=proposals.filter(item=>item.accepted).length,hidden=proposals.filter(item=>item.ignored).length;
+    panel.querySelector('[data-rewrite-count]').textContent=proposals.length?`${proposals.length} 条建议 · 已接受 ${accepted}${hidden?` · 已隐藏 ${hidden}`:''}`:'生成后可逐条核对与采纳';
     if(!proposals.length){proposalList.innerHTML='<p class="text-empty is-small">尚未生成改写建议。</p>';return;}
     const grouped=new Map();for(const item of proposals){if(!grouped.has(item.chapterId))grouped.set(item.chapterId,[]);grouped.get(item.chapterId).push(item);}
     for(const [chapterId,items] of grouped){
       const ignored=items.filter(item=>item.ignored).length;
       const shown=items.filter(item=>!item.ignored&&(proposalFilter.value==='all'||(proposalFilter.value==='conflict'?item.conflict:item.decision===proposalFilter.value&&!item.conflict)));
       if(!shown.length&&!ignored)continue;
-      const section=document.createElement('section');section.className='novel-rewrite-chapter';
-      section.innerHTML=`<header><div><strong>${escapeHtml(items[0].chapter)}</strong><small>${items.filter(item=>item.accepted).length} / ${items.length} 条已接受</small></div><div><button type="button" class="text-secondary" data-accept-chapter="${escapeHtml(chapterId)}">接受本章全部</button><button type="button" class="text-secondary" data-restore-chapter="${escapeHtml(chapterId)}">撤回本章已接受建议</button><button type="button" class="text-secondary" data-restore-ignored-chapter="${escapeHtml(chapterId)}">恢复本章隐藏建议</button></div></header>`;
+      const section=document.createElement('section');section.className='novel-rewrite-chapter';section.dataset.chapterId=chapterId;
+      section.innerHTML=`<header><div class="novel-rewrite-chapter-title"><strong>${escapeHtml(items[0].chapter)}</strong><small>${items.filter(item=>item.accepted).length} / ${items.length} 条已接受${ignored?` · ${ignored} 条已隐藏`:''}</small></div>${renderNovelActionMenu('本章操作',`<button type="button" class="text-secondary" data-accept-chapter="${escapeHtml(chapterId)}">接受本章全部</button><button type="button" class="text-secondary" data-restore-chapter="${escapeHtml(chapterId)}">撤回本章已接受建议</button><button type="button" class="text-secondary" data-restore-ignored-chapter="${escapeHtml(chapterId)}">恢复本章隐藏建议</button>`,`chapter-${chapterId}`)}</header>`;
       for(const item of shown){
         const article=document.createElement('article');article.className=`novel-rewrite-proposal is-${item.decision||'pending'}${item.valid?'':' is-invalid'}`;article.dataset.proposalId=item.proposalId;
-        article.innerHTML=`<div class="novel-rewrite-compare"><div><em>修改前</em><p>${escapeHtml(item.before)}</p></div><div><em>修改后</em><p>${item.operation==='delete'?'（删除这段重复内容）':escapeHtml(item.after)}</p></div></div><p class="novel-rewrite-reason">${escapeHtml(item.conflict?'对应文字已手动修改，已保留编辑稿，请在左侧处理。':item.valid?item.reason:item.invalidReason)}</p><div class="novel-rewrite-decision"><span>${item.accepted?'已接受':item.valid?'待处理':'不可应用'}</span><button type="button" data-rewrite-decision="accepted" data-applied="${Boolean(item.accepted)}" data-invalid="${!item.valid}" ${item.valid&&!item.accepted?'':'disabled'}>${item.accepted?'已接受':'接受'}</button><button type="button" data-rewrite-locate data-invalid="${!item.valid||Boolean(item.conflict)}">定位</button><button type="button" data-rewrite-ignore>隐藏</button><button type="button" data-rewrite-decision="pending" data-invalid="${!item.valid}" ${item.valid?'':'disabled'}>恢复</button></div>`;
+        article.innerHTML=`<div class="novel-rewrite-compare"><div><em>修改前</em><p>${escapeHtml(item.before)}</p></div><div><em>修改后</em><p>${item.operation==='delete'?'（删除这段重复内容）':escapeHtml(item.after)}</p></div></div><p class="novel-rewrite-reason">${escapeHtml(item.conflict?'对应文字已手动修改，已保留编辑稿，请在左侧处理。':item.valid?item.reason:item.invalidReason)}</p><div class="novel-rewrite-decision"><span class="novel-rewrite-state">${item.conflict?'需核对':item.accepted?'已同步正文':item.valid?'待处理':'不可应用'}</span><button type="button" data-rewrite-decision="accepted" data-applied="${Boolean(item.accepted)}" data-invalid="${!item.valid}" ${item.valid&&!item.accepted?'':'disabled'}>${item.accepted?'已接受':'接受'}</button><button type="button" data-rewrite-locate data-invalid="${!item.valid||Boolean(item.conflict)}">定位</button>${renderNovelActionMenu('更多',`<button type="button" data-rewrite-ignore>隐藏</button><button type="button" data-rewrite-decision="pending" data-invalid="${!item.valid}" ${item.valid?'':'disabled'}>恢复</button>`,`proposal-${item.proposalId}`)}</div>`;
         section.append(article);
       }
       if(!shown.length){const empty=document.createElement('p');empty.className='text-empty is-small';empty.textContent=`本章有 ${ignored} 条已隐藏建议，可恢复后继续查看。`;section.append(empty);}
@@ -51,6 +79,14 @@ export function createNovelRewriteController({container,chapters,getWorkTitle,ap
     }
     if(!proposalList.children.length){const empty=document.createElement('p');empty.className='text-empty is-small';empty.textContent='当前筛选下没有建议，可切换筛选继续查看。';proposalList.append(empty);}
     updateAvailability();
+    for(const menu of proposalList.querySelectorAll('.novel-action-menu'))menu.open=openMenus.has(menu.dataset.novelMenuKey);
+    if(focusKey){
+      const card=[...proposalList.querySelectorAll('[data-proposal-id]')].find(node=>node.dataset.proposalId===focusKey.proposalId);
+      const menu=[...proposalList.querySelectorAll('[data-novel-menu-key]')].find(node=>node.dataset.novelMenuKey===focusKey.menu);
+      const chapter=[...proposalList.querySelectorAll('.novel-rewrite-chapter')].find(node=>node.dataset.chapterId===focusKey.chapterId);
+      const target=menu?.querySelector('summary')||(focusKey.locate?card?.querySelector('[data-rewrite-locate]'):card?.querySelector(`[data-rewrite-decision="${focusKey.decision}"]:not(:disabled)`))||chapter?.querySelector('summary')||proposalFilter;
+      target.focus({preventScroll:true});
+    }
   }
   function renderHistory(){historyList.replaceChildren();if(!activeWork){historyList.innerHTML='<p class="text-empty is-small">当前页面还没有小说版本记录。</p>';return;}for(const chapter of activeWork.chapters){const block=document.createElement('section');block.className='novel-version-chapter';block.innerHTML=`<header><strong>${escapeHtml(chapter.title)}</strong><small>${chapter.versions.length} 个版本</small></header>`;for(const version of [...chapter.versions].reverse()){const run=chapterRun(activeWork,version.versionId),row=document.createElement('article');row.className=version.versionId===chapter.activeVersionId?'is-current':'';row.innerHTML=`<div><strong>v${version.versionNumber}${version.parentVersionId?' · 修改版':' · 原版'}</strong><small>${run?`${run.result?.aiRisk?`本章AI分 ${scoreText(run,chapter.chapterId)}`:'重复与水稿检测完成'} · ${new Date(run.createdAt).toLocaleString()}`:'待检测'}${version.versionId===chapter.activeVersionId?' · 当前版本':''}</small></div><div><button type="button" class="text-secondary" data-download-version="${escapeHtml(version.versionId)}" data-download-chapter="${escapeHtml(chapter.chapterId)}">下载章节</button>${run?`<button type="button" class="text-secondary" data-view-run="${escapeHtml(run.runId)}" data-view-chapter="${escapeHtml(chapter.chapterId)}">查看结果/报告</button>`:''}</div>`;block.append(row);}historyList.append(block);}}
   function syncMaterials(){

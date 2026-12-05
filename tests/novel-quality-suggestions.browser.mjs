@@ -1,5 +1,7 @@
+import { clickNovelAction } from './helpers/novel-actions.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { mkdir } from 'node:fs/promises';
 import { chromium } from '../tmp/browser-check/node_modules/playwright/index.mjs';
 import { createServer } from '../scripts/serve.mjs';
 const textModelClient = { async analyze({ task, payload }) {
@@ -12,6 +14,8 @@ const egteClient = { modelVersion: 'quality-ui-fixture', thresholds: { humanMax:
 } };
 const server = createServer({ dist: process.argv.includes('--dist'), textModelClient, egteClient }); server.listen(0, '127.0.0.1'); await once(server, 'listening');
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'msedge', headless: true });
+const screenshots = 'output/novel-editor-polish-20261205';
+await mkdir(screenshots, { recursive: true });
 try {
   for (const mode of ['quality-only', 'quality-delete', 'ai-pending', 'shared-conflict']) {
     const page = await browser.newPage({ viewport: { width: 1500, height: 1100 } }), errors = [], calls = [], originals = new Map();
@@ -47,6 +51,11 @@ try {
       const first = qGroup('甲章').locator('.novel-rewrite-proposal').first();
       await first.getByRole('button', { name: '定位', exact: true }).click();
       assert.match(await quality.getByLabel('编辑正文：甲章', { exact: true }).evaluate(node => node.value.slice(node.selectionStart, node.selectionEnd)), /重复说明/);
+      if (mode === 'quality-only') {
+        await qPanel.evaluate(node => { node.parentElement.scrollTop = 0; });
+        await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))));
+        await quality.locator('.text-review-workspace').screenshot({ path: `${screenshots}/quality-desktop${process.argv.includes('--dist') ? '-dist' : ''}.png` });
+      }
 
       if (mode === 'shared-conflict') {
         await page.locator('[data-result-status]').filter({ hasText: /^已完成$/ }).waitFor();
@@ -54,7 +63,7 @@ try {
         await ai.getByRole('tab', { name: '修改建议', exact: true }).click();
         await ai.getByRole('button', { name: '生成改写建议', exact: true }).click();
         await aPanel.locator('.novel-rewrite-proposal').first().waitFor();
-        await aPanel.getByRole('button', { name: '接受全部选中章节', exact: true }).click();
+        await clickNovelAction(aPanel.getByRole('button', { name: '接受全部选中章节', exact: true, includeHidden: true }));
         await page.getByRole('tab', { name: '全文', exact: true }).click();
         const acceptedAI = await ai.getByLabel('编辑正文：甲章', { exact: true }).inputValue();
         await page.getByRole('tab', { name: '重复与水稿', exact: true }).click();
@@ -66,20 +75,20 @@ try {
         assert.equal(await first.getByRole('button', { name: '已接受', exact: true }).isDisabled(), true);
         const modified = await quality.getByLabel('编辑正文：甲章', { exact: true }).inputValue();
         if(mode==='quality-delete')assert.doesNotMatch(modified,/重复说明/);else assert.match(modified, /她确认行动计划/);
-        await first.getByRole('button', { name: '隐藏', exact: true }).click();
+        await clickNovelAction(first.getByRole('button', { name: '隐藏', exact: true, includeHidden: true }));
         assert.equal(await qGroup('甲章').locator('.novel-rewrite-proposal').count(), 0);
         if (mode === 'ai-pending') { releaseAI(); await page.locator('[data-result-status]').filter({ hasText: /^已完成$/ }).waitFor(); }
         assert.equal(await quality.getByLabel('编辑正文：甲章', { exact: true }).inputValue(), modified);
-        await qGroup('甲章').getByRole('button', { name: '恢复本章隐藏建议', exact: true }).click();
+        await clickNovelAction(qGroup('甲章').getByRole('button', { name: '恢复本章隐藏建议', exact: true, includeHidden: true }));
         assert.equal(await first.getByRole('button', { name: '已接受', exact: true }).isDisabled(), true);
-        await first.getByRole('button', { name: '恢复', exact: true }).click();
+        await clickNovelAction(first.getByRole('button', { name: '恢复', exact: true, includeHidden: true }));
         assert.equal(await quality.getByLabel('编辑正文：甲章', { exact: true }).inputValue(), originals.get('甲章'));
-        await qGroup('乙章').getByRole('button', { name: '隐藏', exact: true }).click();
-        await qPanel.getByRole('button', { name: '接受全部选中章节', exact: true }).click();
+        await clickNovelAction(qGroup('乙章').getByRole('button', { name: '隐藏', exact: true, includeHidden: true }));
+        await clickNovelAction(qPanel.getByRole('button', { name: '接受全部选中章节', exact: true, includeHidden: true }));
         await page.getByRole('tab', { name: '全文', exact: true }).click();
         assert.equal(await quality.getByLabel('编辑正文：乙章', { exact: true }).inputValue(), originals.get('乙章'));
-        await qPanel.getByRole('button', { name: '恢复隐藏建议', exact: true }).click();
-        await qPanel.getByRole('button', { name: '撤回全部已接受建议', exact: true }).click();
+        await clickNovelAction(qPanel.getByRole('button', { name: '恢复隐藏建议', exact: true, includeHidden: true }));
+        await clickNovelAction(qPanel.getByRole('button', { name: '撤回全部已接受建议', exact: true, includeHidden: true }));
         assert.equal(await quality.getByLabel('编辑正文：甲章', { exact: true }).inputValue(), originals.get('甲章'));
         await first.getByRole('button', { name: '接受', exact: true }).click();
         await quality.getByRole('button', { name: '开始检测', exact: true }).click();

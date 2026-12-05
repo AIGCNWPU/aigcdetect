@@ -3200,3 +3200,64 @@ body.af-printing{background:#fff}
   background: #dcf1e5;
   font-weight: 700;
 }
+
+/* Novel editing: keep primary actions visible and disclose actions by scope. */
+.text-workspace.novel-workspace .text-review-source>header,
+.text-workspace.novel-workspace .text-review-results>header{background:#f8faff;padding:14px 16px;gap:10px}
+.text-workspace.novel-workspace .text-review-edit-actions{padding-top:10px;border-top:1px solid #e4eaf3;gap:8px}
+.text-workspace.novel-workspace .text-review-edit-actions>button{min-height:36px;padding:7px 12px}
+.text-workspace.novel-workspace .text-review-edit-actions>button:nth-child(2){margin-left:auto}
+.text-workspace.novel-workspace .text-review-source-body{background:#fcfdff}
+.text-workspace.novel-workspace .text-review-editor{padding:16px;border-color:#dce4ef;line-height:1.95}
+.text-workspace.novel-workspace .text-review-result-tabs{padding:3px;background:#eaf0f8;border-radius:10px;gap:2px}
+.text-workspace.novel-workspace .text-review-result-tabs button{border-color:transparent;background:transparent;color:#607086;padding:6px 12px}
+.text-workspace.novel-workspace .text-review-result-tabs [aria-selected=true]{background:#fff;border-color:#dae4f2;color:#1763bf;box-shadow:0 1px 3px #1c426b0a}
+.text-workspace.novel-workspace .text-review-problems>.novel-rewrite{padding:2px}
+.text-workspace.novel-workspace .novel-rewrite-heading{gap:12px;padding-bottom:14px;border-bottom:1px solid #e6edf5}
+.novel-workspace .novel-rewrite-heading h3{font-size:15px}
+.novel-workspace .novel-rewrite-heading p{margin:5px 0 0;line-height:1.65}
+.text-workspace.novel-workspace .novel-rewrite-heading>button{width:100%;min-height:40px;border-radius:10px}
+.novel-workspace .novel-rewrite-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:10px;margin:14px 0 8px}
+.text-workspace.novel-workspace .novel-rewrite-toolbar>select{width:100%;min-width:0;min-height:36px;font-size:13px;padding:7px 10px;border-color:#dae3ef}
+.novel-workspace .novel-rewrite-count{display:block;margin:0 0 14px;color:#738198;font-size:12px;line-height:1.65}
+.novel-workspace .novel-rewrite-chapter{padding:0;border:1px solid #dfe7f1;border-radius:14px;overflow-wrap:anywhere}
+.novel-workspace .novel-rewrite-chapter>header{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px;margin:0;padding:14px;background:#f8faff;border-radius:14px 14px 0 0}
+.novel-workspace .novel-rewrite-chapter>header .novel-rewrite-chapter-title{display:grid;gap:5px;min-width:0}
+.novel-workspace .novel-rewrite-chapter>header strong{line-height:1.5}
+.novel-workspace .novel-rewrite-proposal{padding:16px 14px;border-top:1px solid #e7edf5}
+.novel-workspace .novel-rewrite-proposal:last-child{border-radius:0 0 14px 14px}
+.novel-workspace .novel-rewrite-proposal.is-accepted{background:#f8fcfa}
+.novel-workspace .novel-rewrite-compare{gap:10px}
+.novel-workspace .novel-rewrite-compare>div{padding:12px;border-radius:9px}
+.novel-workspace .novel-rewrite-compare>div:first-child{background:#fffcf8;border-color:#eee4d5}
+.novel-workspace .novel-rewrite-compare>div:last-child{background:#f5fbf8;border-color:#d7eade}
+.novel-workspace .novel-rewrite-reason{margin-top:12px;color:#68758a;font-size:13px;line-height:1.7}
+.novel-workspace .novel-rewrite-decision{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:6px;margin-top:14px;align-items:center}
+.novel-workspace .novel-rewrite-decision>.novel-rewrite-state{color:#7a8799;font-size:12px}
+.novel-workspace .novel-rewrite-proposal.is-accepted .novel-rewrite-state{color:#327c5c}
+.text-workspace.novel-workspace .novel-rewrite-decision>button{min-height:34px;padding:6px 11px;font-size:13px}
+.text-workspace.novel-workspace .novel-rewrite-decision>[data-rewrite-decision="accepted"]{color:#fff;background:#2373d5;border-color:#2373d5;font-weight:600}
+.text-workspace.novel-workspace .novel-rewrite-decision>[data-rewrite-decision="accepted"]:hover:not(:disabled){background:#155fbf;border-color:#155fbf}
+.text-workspace.novel-workspace .novel-rewrite-decision>[data-applied="true"]:disabled{color:#327c5c;background:#eaf6ef;border-color:#cfe5d7;opacity:1}
+.novel-workspace .novel-action-menu{min-width:0;margin:0;font-size:13px;color:#52647c}
+.novel-workspace .novel-action-menu>summary{display:flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:7px 10px;box-sizing:border-box;border:1px solid #dbe4ef;border-radius:8px;background:#fff;list-style:none;cursor:pointer;white-space:nowrap;font-weight:500;line-height:1.45}
+.novel-workspace .novel-action-menu>summary::-webkit-details-marker{display:none}
+.novel-workspace .novel-action-menu>summary::after{content:'';width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg)}
+.novel-workspace .novel-action-menu[open]>summary::after{transform:translateY(2px) rotate(225deg)}
+.novel-workspace .novel-action-menu>summary:hover,.novel-workspace .novel-action-menu[open]>summary{background:#edf4fd;border-color:#bad1ee;color:#225f9d}
+.novel-workspace .novel-action-menu :is(summary,button):focus-visible{outline:2px solid #2576d8;outline-offset:3px}
+.novel-workspace .novel-action-menu-items{display:flex;flex-wrap:wrap;gap:6px;padding:9px;margin-top:7px;border:1px solid #e0e8f2;border-radius:10px;background:#f5f8fc}
+.text-workspace.novel-workspace .novel-action-menu .novel-action-menu-items>button{flex:1 1 auto;margin:0;min-height:36px;padding:8px 10px;text-align:left;font-size:12.5px;line-height:1.5;white-space:normal;border-color:transparent;background:#fff;color:#52647c}
+.text-workspace.novel-workspace .novel-action-menu .novel-action-menu-items>button:hover:not(:disabled){background:#e8f1fd;border-color:#bdd3f0;color:#1763bf}
+.novel-workspace :is(.novel-rewrite-toolbar,.novel-rewrite-chapter>header,.novel-rewrite-decision)>.novel-action-menu[open]{grid-column:1/-1}
+.novel-workspace .novel-action-menu[open]>summary{width:max-content;max-width:100%;margin-left:auto}
+.novel-workspace .text-review-action-menu[open]{flex-basis:100%}
+.novel-workspace .novel-rewrite-decision>.novel-action-menu>summary{min-height:34px;border-color:transparent;background:transparent;padding:6px 7px;color:#718097}
+.novel-workspace .novel-rewrite [data-rewrite-status]:empty{display:none}
+@media(max-width:760px){
+  .text-workspace.novel-workspace .text-review-source>header,.text-workspace.novel-workspace .text-review-results>header{padding:12px}
+  .novel-workspace .novel-rewrite-chapter>header,.novel-workspace .novel-rewrite-proposal{padding:12px}
+  .novel-workspace .novel-rewrite-decision{gap:4px}
+  .text-workspace.novel-workspace .novel-rewrite-decision>button{padding:6px 9px}
+  .text-workspace.novel-workspace .novel-action-menu .novel-action-menu-items>button{flex-basis:100%}
+}
